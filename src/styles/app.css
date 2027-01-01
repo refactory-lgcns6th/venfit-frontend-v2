@@ -175,7 +175,7 @@ button.todo-row:hover { background: var(--bg); }
 .alerts .read, .alerts .read b { font-weight: 400; color: var(--muted); }
 .alerts p { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .alerts .btn { flex: none; margin-top: 12px; }
-.alerts :focus-visible { outline-color: var(--accent); }
+.alerts :focus-visible, .toasts :focus-visible { outline-color: var(--accent); }
 .alerts li :focus-visible { outline-offset: -2px; }
 .toasts { position: fixed; top: 16px; right: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; }
 .toast { display: flex; align-items: center; gap: 12px; width: min(320px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--muted); font-size: 13px; text-align: left; box-shadow: var(--shadow-float); animation: slide 320ms var(--ease) backwards; }

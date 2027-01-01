@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
 import { IconBell } from './Icons'
-import { cursorAfter, isMany, KINDS, lineOf, merge, noteOf, ownOf, searchOf, stack, titleOf, type Notification } from './notifications'
+import { cursorAfter, isMany, KINDS, lineOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
@@ -131,24 +131,15 @@ export function NotificationPanel({ onOpen, onSignedOut }: {
     const left = () => signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]')
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
-      const { erpPrNo } = pr
-      if (isMany(n)) {
-        if (!left()) setNotes((all) => [...all, `${erpPrNo}에 품목이 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.`])
-        return
-      }
-      const { items, partial } = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
-      const found = items.length > 1 && lineId
-        ? ownOf(items, await Promise.allSettled(items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))), lineId)
-        : items.length === 1 ? items[0] : undefined
+      const page = isMany(n) ? undefined : await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
+      const reads = page && page.items.length > 1 && lineId ? await Promise.allSettled(page.items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))) : []
       if (left()) return
-      if (found && !partial) {
-        panel.current!.hidePopover()
-        ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
-        onOpen(found.conversationId)
-        return document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
-      }
-      setNotes((all) => [...all, partial ? `${erpPrNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.`
-        : items.length ? `${erpPrNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${erpPrNo} 대화를 찾지 못했어요.`])
+      const result = resultOf(pr.erpPrNo, lineId, page, reads)
+      if ('note' in result) return setNotes((all) => [...all, result.note])
+      panel.current!.hidePopover()
+      ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
+      onOpen(result.open)
+      document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
     } catch (e) {
       if (signal.aborted) return
       const message = messageOf(e)
@@ -189,8 +180,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: {
       </div>
       <div className="toasts" role="status" ref={corner}>
         {!open && notes.map((text) => <button key={text} type="button" className="toast" onClick={() => { button.current!.focus(); setNotes([]) }}><span>{text}<span className="sr"> 닫기</span></span></button>)}
-        {toasts.map((n) => <button key={n.notificationId} type="button" className="toast" onClick={(e) => {
-          if (e.detail > 1) return // 더블클릭의 두 번째는 그 자리로 올라온 다른 알림을 누름
+        {toasts.map((n) => <button key={n.notificationId} type="button" className="toast" onClick={() => {
           button.current!.focus()
           choose(n)
         }}><span className="ai-mark" aria-hidden="true" /><span><b>{titleOf(n)}</b>{n.message}</span></button>)}

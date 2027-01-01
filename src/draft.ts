@@ -151,7 +151,11 @@ export function editOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>, typ
 // 대화를 다시 불러온 뒤의 줄. 대화에는 초안 번호가 없어, 이 화면에서 본 초안을 마지막 답변에 다시 이음. 답변이 저장되지 않았으면 맨 아래에 따로 보임
 export function relink(messages: Conversation['messages'], drafts: string[], consents: ScopeConsent[] = []) {
   const answered = messages.findLast((m) => m.role === 'ASSISTANT')
-  const lines = messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' as const : 'venfit' as const, text: m.content, drafts: m === answered ? drafts : undefined, consent: m.role === 'USER' ? undefined : consents.find((c) => c.turnId === m.turnId) }))
-  const rest = consents.filter((c) => !lines.some((l) => l.consent === c)).map((consent) => ({ id: consent.turnId, from: 'venfit' as const, text: '', drafts: undefined, consent })) // 물은 답변이 아직 저장되지 않음
-  return [...lines, ...rest, ...(answered || !drafts.length ? [] : [{ id: 'drafts', from: 'venfit' as const, text: '', drafts, consent: undefined }])]
+  const lines = messages.flatMap((m) => {
+    const consent = consents.find((c) => c.turnId === m.turnId)
+    const line = { id: m.chatMessageId, from: m.role === 'USER' ? 'user' as const : 'venfit' as const, text: m.content, drafts: m === answered ? drafts : undefined, consent: m.role === 'USER' ? undefined : consent }
+    const unsaved = m.role === 'USER' && consent && !messages.some((a) => a.role === 'ASSISTANT' && a.turnId === m.turnId) // 물은 답변이 저장되지 않음
+    return unsaved ? [line, { id: consent.turnId, from: 'venfit' as const, text: '', drafts: undefined, consent }] : [line]
+  })
+  return answered || !drafts.length ? lines : [...lines, { id: 'drafts', from: 'venfit' as const, text: '', drafts, consent: undefined }]
 }

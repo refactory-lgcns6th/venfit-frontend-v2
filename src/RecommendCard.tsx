@@ -63,7 +63,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     const stop = new AbortController()
     let before = 0
     setReading(true)
-    const look = () => { inside.current = !!box.current?.contains(document.activeElement) || !!document.activeElement?.closest('.panel') }
+    const look = () => { inside.current = !!box.current?.contains(document.activeElement) || !!document.activeElement?.closest('.panel, .cards') }
     const ready = Promise.resolve(queues.get(lineId))
     const shown = ready.then(() => {
       before = edits.current
@@ -85,6 +85,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         const gone = goneOf(e, '이 업무를')
         setHidden(gone)
+        if (gone) setComparing(0) // 표가 돌아왔을 때 저절로 열려 초점을 빼앗지 않게 함
         setFailed(!gone)
         if (!gone) return
         setRun(undefined)

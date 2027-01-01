@@ -2,6 +2,7 @@
 export type Quote = {
   quoteId: string
   sourceDocId?: string | null
+  sourceSelectionRequired?: boolean // 첨부 PDF가 여럿이라 견적서를 골라야 함
   finalAmount: string | null
   fieldStatus: Record<string, { status?: string; evidence?: string } | undefined>
   sourceLocations: Record<string, string | { mail?: string; pdf?: string } | undefined>

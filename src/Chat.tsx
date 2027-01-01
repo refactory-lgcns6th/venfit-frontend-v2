@@ -97,6 +97,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
+      setReads((n) => n + 1) // 멈추거나 끊겨도 추천은 바뀌었을 수 있음
       setPhase('idle')
       if (signal.aborted) {
         dropSending()
@@ -151,11 +152,12 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
-  // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
+  // 입력창이 커지거나 카드가 늘어나도 마지막 줄이 가려지지 않게 함
   useEffect(() => {
     const t = thread.current!
     const resized = new ResizeObserver(() => { if (stick.current) t.scrollTop = t.scrollHeight })
     resized.observe(t)
+    resized.observe(t.firstElementChild!) // 위쪽 카드가 늦게 커져도 마지막 줄을 따라감
     return () => resized.disconnect()
   }, [])
 

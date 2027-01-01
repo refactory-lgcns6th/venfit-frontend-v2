@@ -18,14 +18,13 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
-  const [busy, setBusy] = useState(true)
+  const [busy, setBusy] = useState(false) // 눌러서 다시 읽는 중. 저절로 읽을 때 버튼을 끄면 초점을 잃음
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLElement>(null)
   const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
 
   useEffect(() => {
     const stop = new AbortController()
-    setBusy(true)
     api<{ runs: Run[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal }).then(
       ({ runs }) => {
         setRun((now) => shownOf(runs, now ?? seen.get(lineId)))
@@ -96,7 +95,7 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
       )}
       {notes.length > 0 && <div className="card-note">{notes.map((note) => <p key={note as string}>{note}</p>)}</div>}
       {(hidden ? hidden.again : failed || state?.wait || run?.next?.stopped === false) && (
-        <div className="card-foot"><button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button></div>
+        <div className="card-foot"><button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setBusy(true); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button></div>
       )}
     </Card>
   )

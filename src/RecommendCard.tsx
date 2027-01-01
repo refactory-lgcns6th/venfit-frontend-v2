@@ -127,7 +127,10 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const choose = (v: Target, on: boolean) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
     const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `${path}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
     setSelected(selectedVendorIds)
-    if (on && !selectedVendorIds.includes(v.vendorId)) setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`]) // 선택 목록에는 초안을 만들기 전인 업체만 옴
+    if (on && !selectedVendorIds.includes(v.vendorId)) { // 선택 목록에는 초안을 만들기 전인 업체만 옴
+      setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`])
+      setTries((n) => n + 1) // 그 업체의 상태를 표에 보임
+    }
   })
 
   // U-141
@@ -150,7 +153,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
   const excluded = run && excludedOf(run)
-  const next = run?.next && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
+  const next = run?.next && !(closed && !run.next.stopped) && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && `대체 모델이 만든 결과예요. ${blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}`,
     excluded && `제외한 업체: ${excluded}`,
@@ -216,7 +219,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
           </div>
         </div>
       )}
-      {(hidden ? hidden.again : failed || rfqFailed || state?.wait || run?.next?.stopped === false) && (
+      {(hidden ? hidden.again : failed || rfqFailed || state?.wait || (!closed && run?.next?.stopped === false)) && (
         <div className="card-foot"><button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setBusy(true); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button></div>
       )}
     </Card>

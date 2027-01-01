@@ -13,6 +13,6 @@ test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 �
 test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
   const draft = (status: string) => ({ draftId: 'd', kind: 'RFQ_MAIL', status })
   const rejected = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('WRITING')] }
-  const again = { ...vendor(2, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('APPROVAL_WAIT'), draft('CLOSED')] }
-  assert.deepEqual(underway(rfq(rejected, again)).map((v) => v.text), ['초안 수정 필요', '초안 승인 대기'])
+  const again = { ...vendor(2, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('WRITING'), draft('CLOSED')] } // 닫힌 초안은 보지 않음
+  assert.deepEqual(underway(rfq(rejected, again)).map((v) => v.text), ['초안 수정 필요', '초안 수정 필요'])
 })

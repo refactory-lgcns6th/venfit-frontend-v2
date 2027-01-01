@@ -37,6 +37,15 @@ export function ownOf<T>(items: T[], reads: PromiseSettledResult<Pick<Conversati
   return own.length === 1 ? own[0] : undefined
 }
 
+// 열 대화나, 열지 못한 이유. page가 없으면 여러 품목의 신규 구매요청이라 찾지 않은 것
+export function resultOf(prNo: string, lineId?: string, page?: { items: { conversationId: string }[]; partial: boolean }, reads: Parameters<typeof ownOf>[1] = []): { open: string } | { note: string } {
+  if (!page) return { note: `${prNo}에 품목이 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` }
+  const { items, partial } = page
+  if (partial) return { note: `${prNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.` } // 하나만 왔어도 다른 대화가 더 있을 수 있음
+  const found = items.length > 1 ? lineId && ownOf(items, reads, lineId) : items[0]
+  return found ? { open: found.conversationId } : { note: items.length ? `${prNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${prNo} 대화를 찾지 못했어요.` }
+}
+
 // 최근 순으로 둠. 읽음 처리보다 늦게 온 옛 응답이 다시 안 읽음으로 되돌리지 않게 함
 export function merge(fresh: Notification[], old: Notification[]) {
   const rows = new Map(old.map((n) => [n.notificationId, n]))

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
+import { CompareCard } from './CompareCard'
 import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
@@ -49,6 +50,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [fresh, setFresh] = useState<string>() // 방금 끝까지 한 일. 근거 조사나 재추천
+  const [comparing, setComparing] = useState(0) // 견적 비교를 누른 횟수. 누를 때마다 새로 계산함
   const formId = useId()
   const [closed, setClosed] = useState<string>() // ERP에서 삭제돼 끝난 품목의 사유와 시각
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
@@ -276,6 +278,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const canFind = able && choosable(run) && run.hasMore && !more.stuck?.recheck && !late
   const canDig = able && diggable(run) && dig.stuck?.text !== DIG_LIMIT
   const canRerun = able && rerunnable(run)
+  const comparable = !hidden && sent.some((v) => v.replied)
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
     pickable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
@@ -308,6 +311,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     canDig && DIG_NOTE,
   ].filter((note) => note)
   return (
+    <div className="cards">
     <Card title={vendors.length ? `추천 업체 ${vendors.length}곳` : '추천 업체'} box={box} linked={!!shown}>
       <div role="status" className="card-body">
         {hidden && <p className="err">{hidden.text}</p>}
@@ -360,12 +364,13 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} onStay={onStay} />}
       {run?.criteria.some((c) => c.text) && <ConditionSection key={`${run.evalRunId} ${broken(run)}`} /* 실패하면 조건이 등록 때로 돌아가 쓰던 글을 다시 읽음 */ empNo={empNo} target={rerunPath} run={run} busy={reading} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
       {form && <RfqForm id={formId} lineId={lineId} rfq={rfq!} vendorIds={chosen} locked={reading || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />}
-      {(pickable || again || canDig || said.length > 0 || wrong.length > 0) && (
+      {(pickable || again || canDig || comparable || said.length > 0 || wrong.length > 0) && (
         <div className="card-foot">
           {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
           {form && <button type="submit" form={formId} className="btn btn-pri" disabled={!!pending.length} aria-disabled={reading /* 저절로 다시 읽어도 초점을 잃지 않게 잠그지 않음. 보내기는 폼이 막음 */}>{chosen.length}곳 견적요청 초안 만들기</button>}
           {canFind && <button type="button" className="btn btn-sec" aria-disabled={reading} onClick={() => { if (!reading) findMore(run) }}>추가 후보 찾기</button>}
           {canDig && <button type="button" className="btn btn-sec" aria-disabled={reading} onClick={() => { if (!reading) digMore([]) }}>확인 안 된 조건 모두 조사하기</button>}
+          {comparable && <button type="button" className="btn btn-sec" onClick={() => { onStay(); setComparing((n) => n + 1) }}>견적 비교하기</button>}
           {again && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
           <div role="status">
             {said.map((text) => <p className="note" key={text}>{text}</p>)}
@@ -374,5 +379,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
+    {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} frozen={readOnly || !!closed} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
+    </div>
   )
 }

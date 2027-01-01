@@ -14,6 +14,13 @@ test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () =
 
 test('모두 제외돼 사유가 비면 조건에 안 맞는다고 단정하지 않음', () => assert.equal(stateOf(run({ result: 'NONE', vendors: [] }))!.text, '추천할 수 있는 업체가 없어요.'))
 
+test('한도에 닿아 멈춘 추천은 기다리게 하지 않고, 조회 실패만 다시 확인하게 함', () => {
+  const stopped = stateOf(run({ status: 'STOPPED', result: null, vendors: [] }))!
+  assert.match(stopped.text, /한도에 닿아/)
+  assert.equal(stopped.wait, undefined)
+  assert.equal(stateOf(run({ result: 'LOOKUP_FAILED', vendors: [] }))!.wait, true)
+})
+
 test('끝나지 않은 추천은 다시 확인할 수 있고, 업체가 있으면 안내가 없음', () => {
   assert.ok(stateOf()!.wait)
   assert.ok(stateOf(run({ status: 'RANKING', result: null, vendors: [] }))!.wait)

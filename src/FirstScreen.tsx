@@ -3,12 +3,13 @@ import { api, apiPage, apiPart, type ApiError } from './api'
 import { whenOf } from './format'
 import { Home } from './Home'
 import { IconChevronRight } from './Icons'
+import { UnlinkedReplies } from './UnlinkedReplies'
 import { missedOf, noteOf, requestItem, rowsOf, taskItem, type Briefing, type Item, type MyRequest, type PurchaseRequest, type Row } from './todo'
 
 const FIRST = 5
 const RECENT = 3
 
-type Props = { name: string; onAsk: (text: string) => void; onSignedOut: () => void }
+type Props = { empNo: string; name: string; onAsk: (text: string) => void; onSignedOut: () => void }
 type State<T> = { rows: T[]; partial: boolean; missed?: string; asOf?: string }
 
 // 첫 화면의 인사와 목록. 불러오기, 실패, 다시 불러오기는 두 역할이 같음
@@ -67,7 +68,7 @@ function List({ label, items, busy, error, partial, missed, none, again, rest = 
 }
 
 // 구매 담당자(U-030)
-export function BuyerHome({ name, onAsk, onSignedOut }: Props) {
+export function BuyerHome({ empNo, name, onAsk, onSignedOut }: Props) {
   const [prs, setPrs] = useState<Record<string, PurchaseRequest | null>>({}) // 없으면 읽는 중, null이면 실패
   const [all, setAll] = useState(false)
   const idsOf = (rows: Row[]) => [...new Set(rows.map((r) => r.purchaseRequestId))]
@@ -106,6 +107,7 @@ export function BuyerHome({ name, onAsk, onSignedOut }: Props) {
     <>
       <Home name={name} text={rows.length && !data!.partial ? `오늘 볼 일이 ${rows.length}건 있어요` : '안녕하세요'} note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
       <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] === null)} rest={rows.length - shown.length} onLoad={load} onMore={showAll} />
+      <UnlinkedReplies empNo={empNo} onSignedOut={onSignedOut} />
     </>
   )
 }

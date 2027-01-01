@@ -43,6 +43,11 @@ test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르�
   assert.equal(rows.find((r) => r.label === '수량')!.value, '요청 10 BOX → ERP 등록 2,000.5 EA')
   assert.equal(rows.find((r) => r.label === '희망 입고일')!.value, '2027년 1월 15일')
   assert.ok(rows.every((r) => !r.check))
+  const qty = (kind: string, more = {}) => rowsOf({ ...line, conversionEvidence: { kind, fromUnit: 'BOX', toUnit: 'EA', conversionFactor: '200.050' }, ...more }).find((r) => r.label === '수량')!.value
+  assert.equal(qty('ERP_PACK'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA · ERP 포장 기준)')
+  assert.equal(qty('REQUESTER_ANSWER'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA · 직접 적은 수량)')
+  assert.equal(qty('NEW_KIND'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA)')
+  assert.equal(qty('ERP_PACK', { erpQty: '10.000', erpUom: 'BOX' }), '10 BOX') // 단위가 같으면 환산하지 않음
   const checks = rowsOf({ ...line, erpItemCode: null, requestedDeliveryDate: null, missingFields: ['requestedUom'] }).filter((r) => r.check).map((r) => r.label)
   assert.deepEqual(checks, ['품목코드', '수량', '희망 입고일'])
   assert.deepEqual(rowsOf({ ...line, needsReconfirm: ['specs', 'requestedUom'] }).filter((r) => r.check).map((r) => r.label), ['규격', '수량'])
@@ -88,7 +93,7 @@ test('적던 포장당 수량은 품목이나 요청 단위가 바뀌면 쓰지 
 })
 
 test('ERP 포장 기준이나 다른 값으로 환산된 것은 적은 포장당 수량이 저장된 것으로 보지 않음', () => {
-  const pack = { quantityPerUnit: '100.000', unit: 'EA' }, saved = { kind: 'REQUESTER_ANSWER', toUnit: 'EA', conversionFactor: '100.000' }
+  const pack = { quantityPerUnit: '100.000', unit: 'EA' }, saved = { kind: 'REQUESTER_ANSWER', fromUnit: 'BOX', toUnit: 'EA', conversionFactor: '100.000' }
   assert.equal(isPacked({ conversionEvidence: saved }, pack), true)
   for (const e of [undefined, null, { ...saved, kind: 'ERP_PACK' }, { ...saved, toUnit: 'KG' }, { ...saved, conversionFactor: '10.000' }]) assert.equal(isPacked({ conversionEvidence: e }, pack), false)
 })

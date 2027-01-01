@@ -5,7 +5,7 @@ export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MU
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
-  needsReconfirm?: string[]; holdReason?: string | null; conversionEvidence?: { kind: string; toUnit: string; conversionFactor: string } | null
+  needsReconfirm?: string[]; holdReason?: string | null; conversionEvidence?: { kind: string; fromUnit: string; toUnit: string; conversionFactor: string } | null
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
@@ -69,6 +69,10 @@ export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Num
 export const isPicked = (line: Pick<DraftLine, 'lineStatus' | 'erpItemCode' | 'needsReconfirm'>, itemCode?: string) =>
   itemCode ? line.erpItemCode === itemCode && !line.needsReconfirm?.includes('erpItemCode') : line.lineStatus === 'ITEM_UNREGISTERED'
 
+// 요청 단위 하나를 ERP 단위 몇으로 봤는지와 그 근거
+const BASIS: Record<string, string> = { ERP_PACK: 'ERP 포장 기준', REQUESTER_ANSWER: '직접 적은 수량' }
+const basisOf = (e: DraftLine['conversionEvidence']) => e ? ` (${[`1 ${e.fromUnit} = ${amount(e.conversionFactor, e.toUnit)}`, BASIS[e.kind]].filter(Boolean).join(' · ')})` : ''
+
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
   const asked = amount(line.requestedQty, line.requestedUom)
@@ -78,7 +82,7 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
     ['품목명', line.itemName ?? '', ['itemName']],
     ['품목코드', line.erpItemCode ?? '', ['erpItemCode']],
     ['규격', specsOf(line.specs) || (needSpecs ? '' : '없음'), ['specs']],
-    ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}` : asked, ['requestedQty', 'requestedUom']],
+    ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}${basisOf(line.conversionEvidence)}` : asked, ['requestedQty', 'requestedUom']],
     ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
   ]
   return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => (f !== 'specs' && !line[f]) || unsettled(line).includes(f)) }))

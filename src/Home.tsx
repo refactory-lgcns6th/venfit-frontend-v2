@@ -1,4 +1,4 @@
-const today = () => new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })
+const today = () => new Date().toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' })
 
 // 첫 화면. 할 일 목록은 인사 아래에 붙음
 export function Home({ name }: { name: string }) {

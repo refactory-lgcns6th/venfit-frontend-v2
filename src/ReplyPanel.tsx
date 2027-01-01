@@ -26,10 +26,12 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
   const [tries, setTries] = useState(0)
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
   const top = useRef<HTMLDivElement>(null)
+  const again = useRef<HTMLButtonElement>(null)
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
 
   useEffect(() => {
     const stop = new AbortController()
+    if (document.activeElement === again.current) top.current!.focus({ preventScroll: true }) // 다시 조회하는 동안 버튼이 사라짐
     setState('loading')
     api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then(
       (list) => {
@@ -89,7 +91,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
         {replies?.length === 0 && !unsure && <p className="muted">아직 받은 회신이 없어요.</p>}
       </div>
       {needsReply && !readOnly && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
-      {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" onClick={reread}>다시 확인</button>}
+      {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
       {!!replies?.length && <ul className="evs">{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} onGone={reread} onSignedOut={onSignedOut} />)}</ul>}
     </Panel>
   )

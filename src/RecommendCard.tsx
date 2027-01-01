@@ -139,6 +139,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const vendors = run?.vendors ?? []
   const keyOf = (v: Vendor) => `evidence-${v.vendorId}`
   const shown = vendors.find((v) => keyOf(v) === panel)
+  useEffect(() => { if (panel?.startsWith('evidence-') && !shown) onPanel() }, [panel, shown]) // 업체가 표에서 빠졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined)
   const state = closed && outcome?.wait ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없음
   const sent = underway(rfq)

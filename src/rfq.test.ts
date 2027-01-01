@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, rejectedOf, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
+import { bodyOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -23,6 +23,14 @@ test('보내기 전이거나 결과를 모르는 메일만 할 일로 봄', () =
   assert.deepEqual(underway(rfq(...states.map((s, i) => vendor(i, s)))).map((v) => v.open), [true, true, true, false, false])
   const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
   assert.deepEqual(underway(rfq(again)).map((v) => v.draftId), ['new']) // 닫힌 초안은 열지 않음
+})
+
+test('보낸 뒤에만 회신을 볼 수 있고, 답변할 질문과 확인하지 못한 회신을 알림', () => {
+  const states = ['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_CHECK_WAIT', 'ENDED']
+  assert.deepEqual(underway(rfq(...states.map((s, i) => vendor(i, s)))).map((v) => [v.mailed, v.unsure]), [[false, false], [false, false], [true, false], [true, true], [false, false]])
+  assert.equal(underway(rfq(vendor(1, 'ENDED', '2026-12-27T00:00:00Z')))[0].mailed, true) // 끝난 업무도 보낸 적이 있으면 회신을 볼 수 있음
+  const asked = (id: number) => ({ ...vendor(id, 'REPLY_WAIT'), needsBuyerReply: true })
+  assert.deepEqual(underway(repliedTo(rfq(asked(1), asked(2)), 'rv1')).map((v) => v.needsReply), [false, true])
 })
 
 test('업체마다 초안을 다 써야 결과가 나온 것으로 봄', () => {

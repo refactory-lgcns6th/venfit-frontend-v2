@@ -75,7 +75,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   const mail = mailOf(work, vendorId)
   const hash = () => `${draftId}-h${mail.versionNo}`
   if (req.method === 'GET') return json(200, { data: {
-    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${vendorId}`, versionNo: mail.versionNo, payloadHash: hash(), to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
+    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: hash(), to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
     holdReason: work.held ? '예산 확인' : null, needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
     approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ? [{ approvalId: 'r', decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${mail.rejected}` }] : [])],
   } }), true

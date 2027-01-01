@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, apiPart, goneOf, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, apiPart, download, goneOf, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -84,6 +84,21 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
   assert.equal(init.headers!['Idempotency-Key' as never], 'k1')
   assert.deepEqual(JSON.parse(init.body as string), { clientMessageId: 'k1', text: '볼트' })
   assert.deepEqual(events, ['받음', 'turn.completed'])
+})
+
+test('파일을 받을 수 있을 때만 새 탭을 엶', async () => {
+  const opened: string[] = []
+  let tab: object | null = {}
+  Object.assign(globalThis, { window: { open: (url: string) => { opened.push(url); return tab } } })
+  mock.method(globalThis, 'fetch', async () => ({ ok: false, type: 'opaqueredirect', body: null })) // 저장소 주소로 넘어가는 응답
+  await download('/f/0')
+  assert.deepEqual(opened, ['/api/v1/f/0'])
+  tab = null
+  await assert.rejects(download('/f/0'), { code: 'BLOCKED' })
+  mock.restoreAll()
+  reply(423, '{"error":{"code":"SCAN_PENDING","message":"검사하고 있습니다."}}')
+  await assert.rejects(download('/f/0'), { code: 'SCAN_PENDING' })
+  assert.equal(opened.length, 2)
 })
 
 test('볼 수 없는 대상을 조회 실패와 구분하고, 망이 막힌 때만 다시 조회하게 함', () => {

@@ -6,6 +6,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { answerMail, draftOf } from './mail.ts'
+import { answerReply, needsReply } from './reply.ts'
 
 const users = {
   requester: { empNo: 'E1001', displayName: '신상혁', roles: ['REQUESTER'], erpScopes: ['erp.write'] },
@@ -13,7 +14,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, BUYER_HOLD: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422 }
+const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, SCAN_PENDING: 423, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, BUYER_HOLD: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -77,7 +78,7 @@ const clock = (n: number) => heldAt.get(n) ?? Date.now()
 type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : []), readyAt: 0, ids: [] }
+  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : n === 1033 ? [[1, 'QUOTE_REVIEW'], [2, 'REPLIED_NO_QUOTE'], [3, 'REPLY_CHECK_WAIT'], [4, 'NO_REPLY'], [5, 'REPLY_WAIT']] : []), readyAt: 0, ids: [] }
   rfqs.set(n, rfq)
   if (rfq.ids.length && clock(n) >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -468,7 +469,7 @@ createServer(async (req, res) => {
     const rfq = rfqOf(n)
     const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
     if (late) rfq.late = true
-    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, drafts: state === 'SELECTED' ? [] : [draftOf(workOf(n), vendorId)] }))
+    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : [draftOf(workOf(n), vendorId)] }))
     return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
   }
 
@@ -483,7 +484,7 @@ createServer(async (req, res) => {
     const rfq = rfqOf(n)
     const key = String(req.headers['idempotency-key'] ?? '')
     const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
-    const accept = () => json(202, { data: { rfqId: `rfq-${n}`, rfqVendorIds: vendorIds.map((id) => `rv-${id}`), taskRunId: rfq.taskRunId } })
+    const accept = () => json(202, { data: { rfqId: `rfq-${n}`, rfqVendorIds: vendorIds.map((id) => `rv-${n}-${id}`), taskRunId: rfq.taskRunId } })
     if (conditions?.deliveryPlace?.includes('삭제')) closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
     if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
     if (rfq.key === key) return accept()
@@ -502,11 +503,12 @@ createServer(async (req, res) => {
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }
 
-  if (/^\/api\/v1\/(executions$|mail-|draft-versions\/)/.test(url.pathname)) {
+  if (/^\/api\/v1\/(executions$|mail-|draft-versions\/|rfqs\/|rfq-vendors\/|received-messages\/)/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (await answerMail(req, res, url, { json, fail, workOf })) return
+    if (await answerReply(req, res, url, { json, fail, nameOf, stateOf: (n, id) => rfqOf(n).made.get(id) })) return
   }
 
   // U-116

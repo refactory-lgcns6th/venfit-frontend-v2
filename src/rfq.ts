@@ -6,7 +6,7 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { rfqVendorId: string; vendorId: number; vendorName: string | null; status: string; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
+  vendors: { rfqVendorId: string; vendorId: number; vendorName: string | null; status: string; needsBuyerReply?: boolean; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
 export const STATUS: Record<string, string> = {
@@ -25,6 +25,10 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     draftId: draft?.draftId,
     open: removable || v.status === 'SEND_HOLD' || v.status === 'SEND_RESULT_WAIT', // 메일에 담당자가 할 일이 남음
     text: removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중', // 메일을 거절해도 업체 상태는 그대로임
+    rfqVendorId: v.rfqVendorId,
+    needsReply: !!v.needsBuyerReply,
+    unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
+    mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt) || !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'ENDED'].includes(v.status), // 발송 결과를 확인하지 못했어도 회신이 올 수 있음
   }
 })
 
@@ -33,6 +37,9 @@ export const written = (rfq: Rfq | null, kind: string, ids: (number | string)[])
   const last = rfq?.vendors.find((v) => v.vendorId === id || v.rfqVendorId === id)?.drafts.findLast((d) => d.kind === kind && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
   return !!last && last.status !== 'WRITING'
 })
+
+// 업체의 질문에 답했다고 표시한 결과
+export const repliedTo = (rfq: Rfq | null | undefined, rfqVendorId: string) => rfq && { ...rfq, vendors: rfq.vendors.map((v) => v.rfqVendorId === rfqVendorId ? { ...v, needsBuyerReply: false } : v) }
 
 // 한 곳이라도 보냈으면 구매 조건을 바꿀 수 없음
 export const sentAny = (rfq: Rfq | null) => !!rfq?.vendors.some((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt))

@@ -3,7 +3,7 @@ import { api, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
 import { EvidencePanel } from './EvidencePanel'
 import { choosable, closedOf, excludedOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
-import { rejectedOf, underway, written, type Rfq } from './rfq'
+import { rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { useTask } from './useTask'
@@ -294,7 +294,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   return (
     <div>
       {card}
-      <RfqCard empNo={empNo} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onSignedOut={onSignedOut} />
+      <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     </div>
   )
 }

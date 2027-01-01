@@ -86,7 +86,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       setAnswer(code === 'NOT_FOUND' ? {} : { error: message })
-      if (code === 'NOT_FOUND') reread() // 회신도 볼 수 없게 됐는지 확인함
+      if (goneOf(e as ApiError, '')) reread() // 회신도 볼 수 없게 됐는지 확인함
     }
   }
 
@@ -102,7 +102,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         {answer.saving && <p className="muted">저장하고 있어요.</p>}
         {!gone && needsReply && answer.error && <p className="err">{answer.error}</p>}
         {replies && unsure && <p>아직 확인하지 못한 회신이 있을 수 있어요. 확인할 때까지 미회신으로 처리하지 않고 독촉 메일도 보내지 않아요.</p>}
-        {replies?.length === 0 && !unsure && <p className="muted">아직 받은 회신이 없어요.</p>}
+        {replies?.length === 0 && !unsure && state !== 'failed' && <p className="muted">아직 받은 회신이 없어요.</p>}
       </div>
       {needsReply && !readOnly && !closed && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
       {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
@@ -112,8 +112,8 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
 }
 
 // U-061
-function Files({ mailMessageId, attachments, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onSignedOut: () => void }) {
-  const file = useDownload(onSignedOut)
+function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onGone: (text: string) => void; onSignedOut: () => void }) {
+  const file = useDownload(onSignedOut, (gone) => onGone(gone.text))
   return (
     <>
       {attachments.map((a, i) => (
@@ -162,7 +162,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut
     <li className="ev">
       <div className="ev-top">{type}<span className="ev-side">{when}</span></div>
       {unlinked ? <p className="muted">보낸 사람 {reply.sender || '확인 안 됨'}</p> : notesOf(reply).map((n) => <p className="muted" key={n}>{n}</p>)}
-      {!unlinked && <Files mailMessageId={reply.mailMessageId} attachments={reply.attachments} onSignedOut={onSignedOut} />}
+      {!unlinked && <Files mailMessageId={reply.mailMessageId} attachments={reply.attachments} onGone={onChanged} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="muted">본문을 불러오고 있어요.</p>}
@@ -176,7 +176,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut
             {!unlinked && <p className="muted">보낸 사람 {mail.sender || '확인 안 됨'}</p>}
             <p>{mail.bodyText?.trim() || '본문에 쓴 글이 없어요.'}</p>
           </div>
-          {unlinked && <Files mailMessageId={reply.mailMessageId} attachments={mail.attachments} onSignedOut={onSignedOut} />}
+          {unlinked && <Files mailMessageId={reply.mailMessageId} attachments={mail.attachments} onGone={onChanged} onSignedOut={onSignedOut} />}
           {linkable && <LinkForm empNo={empNo} mailMessageId={reply.mailMessageId} candidates={mail.candidateBindings} here={here} onLinked={onChanged} onSignedOut={onSignedOut} />}
         </>
       )}

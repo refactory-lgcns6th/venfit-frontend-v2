@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, apiPage, apiPart, type ApiError } from './api'
+import { api, apiPage, apiPart, goneOf, type ApiError } from './api'
 import { whenOf } from './conversations'
 import { Home } from './Home'
 import { IconChevronRight } from './Icons'
@@ -12,22 +12,27 @@ type Props = { name: string; onAsk: (text: string) => void; onSignedOut: () => v
 type State<T> = { rows: T[]; partial: boolean; missed?: string; asOf?: string }
 
 // 첫 화면의 인사와 목록. 불러오기, 실패, 다시 불러오기는 두 역할이 같음
-function useList<T>(read: (signal: AbortSignal) => Promise<State<T>>, onSignedOut: () => void) {
+function useList<T>(what: string, read: (signal: AbortSignal) => Promise<State<T>>, onSignedOut: () => void) {
   const [data, setData] = useState<State<T>>()
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
+  const [barred, setBarred] = useState(false) // 다시 불러와도 볼 수 없음
   const running = useRef<AbortController>(undefined)
   const load = async () => {
     running.current?.abort()
     const { signal } = (running.current = new AbortController())
     setBusy(true)
     setError('')
+    setBarred(false)
     try {
       setData(await read(signal))
     } catch (e) {
       if (signal.aborted) return
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      setError((e as ApiError).message)
+      const gone = goneOf(e as ApiError, what)
+      if (gone) setData(undefined) // 앞서 본 업무를 가림
+      setError(gone?.text ?? (e as ApiError).message)
+      setBarred(!!gone && !gone.again)
     }
     setBusy(false)
   }
@@ -35,11 +40,11 @@ function useList<T>(read: (signal: AbortSignal) => Promise<State<T>>, onSignedOu
     void load()
     return () => running.current?.abort()
   }, [])
-  return { data, busy, error, load, running }
+  return { data, busy, error, barred, load, running }
 }
 
-function List({ label, items, busy, error, partial, missed, none, again, rest = 0, onAsk, onLoad, onMore }: {
-  label: string; items: Item[]; busy: boolean; error: string; partial: boolean; missed?: string; none: string
+function List({ label, items, busy, error, barred, partial, missed, none, again, rest = 0, onAsk, onLoad, onMore }: {
+  label: string; items: Item[]; busy: boolean; error: string; barred: boolean; partial: boolean; missed?: string; none: string
   again: boolean // 보이는 줄 가운데 읽지 못한 것이 있음
   rest?: number // 아직 보이지 않은 줄 수
   onAsk: (text: string) => void; onLoad: () => void; onMore?: () => void
@@ -61,7 +66,7 @@ function List({ label, items, busy, error, partial, missed, none, again, rest = 
       )}
       <div role="status">{note && <p className={error ? 'err' : 'note'}>{note}</p>}</div>
       {rest > 0 && <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={press(onMore!)}>{rest}건 더 보기</button>}
-      {!busy && (error || partial || again) && <button type="button" className="btn btn-sec" onClick={press(onLoad)}>다시 불러오기</button>}
+      {!busy && !barred && (error || partial || again) && <button type="button" className="btn btn-sec" onClick={press(onLoad)}>다시 불러오기</button>}
     </section>
   )
 }
@@ -84,7 +89,7 @@ export function BuyerHome({ name, onAsk, onSignedOut }: Props) {
         })
     }
   }
-  const { data, busy, error, load, running } = useList<Row>(async (signal) => {
+  const { data, busy, error, barred, load, running } = useList<Row>('할 일을', async (signal) => {
     const { data: b, partial, failed } = await apiPart<Briefing>('/briefing', { signal }).catch((e) => {
       // 읽는 중이던 구매요청은 앞에서 취소했으므로 계속 불러오는 중으로 두지 않음
       if (!signal.aborted) setPrs((old) => ({ ...Object.fromEntries(idsOf(shown).map((id) => [id, null])), ...old }))
@@ -105,21 +110,21 @@ export function BuyerHome({ name, onAsk, onSignedOut }: Props) {
   return (
     <>
       <Home name={name} text={rows.length && !data!.partial ? `오늘 볼 일이 ${rows.length}건 있어요` : '안녕하세요'} note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
-      <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] === null)} rest={rows.length - shown.length} onLoad={load} onMore={showAll} />
+      <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] === null)} rest={rows.length - shown.length} onLoad={load} onMore={showAll} />
     </>
   )
 }
 
 // 요청자(U-020). 등록한 요청만 최근 순으로 옴
 export function RequesterHome({ name, onAsk, onSignedOut }: Props) {
-  const { data, busy, error, load } = useList<MyRequest>(async (signal) => {
+  const { data, busy, error, barred, load } = useList<MyRequest>('내 요청을', async (signal) => {
     const { items, partial } = await apiPage<MyRequest>('/purchase-requests?mine=true', { signal })
     return { rows: items.slice(0, RECENT), partial, asOf: items[0]?.asOf }
   }, onSignedOut)
   return (
     <>
       <Home name={name} text="어떤 품목이 필요하세요?" note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
-      <List label="최근 내 요청" items={(data?.rows ?? []).map((r) => requestItem(r))} none="아직 등록한 요청이 없어요." {...{ busy, error, onAsk }} partial={!!data?.partial} again={false} onLoad={load} />
+      <List label="최근 내 요청" items={(data?.rows ?? []).map((r) => requestItem(r))} none="아직 등록한 요청이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} again={false} onLoad={load} />
     </>
   )
 }

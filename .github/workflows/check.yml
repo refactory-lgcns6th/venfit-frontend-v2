@@ -1,0 +1,23 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 타입 검사와 빌드는 이미지 안에서 함께 돎
+      - run: docker build -t venfit-frontend-v2 .
+      - run: docker run --rm "$(docker build -q --target build .)" npm test
+      - run: bash .github/tests/image.sh venfit-frontend-v2

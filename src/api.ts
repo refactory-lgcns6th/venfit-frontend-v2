@@ -60,13 +60,21 @@ async function request(method: Method, path: string, accept: string, { body, ide
   throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
 }
 
-export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+async function json(method: Method, path: string, options: Options) {
   const res = await request(method, path, 'application/json', options)
-  if (res.status === 204) return undefined as T
+  if (res.status === 204) return {}
   const body = await res.json().catch(() => null)
   options.signal?.throwIfAborted()
   if (!body) throw new ApiError('UNKNOWN', '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
-  return body.data
+  return body
+}
+
+export const api = async <T>(method: Method, path: string, options: Options = {}): Promise<T> => (await json(method, path, options)).data
+
+// partial이면 일부를 불러오지 못한 것이라 빈 목록이어도 없음으로 표시하지 않음
+export async function apiPage<T>(path: string, options: Options = {}): Promise<{ items: T[]; nextCursor: string | null; partial: boolean }> {
+  const { data, meta } = await json('GET', path, options)
+  return { items: data, nextCursor: meta?.nextCursor ?? null, partial: meta?.partial ?? false }
 }
 
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨

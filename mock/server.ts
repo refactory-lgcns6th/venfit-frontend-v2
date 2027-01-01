@@ -70,6 +70,7 @@ const searched = new Set<number>()
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; needsReconfirm: string[]; holdReason?: string; conversionEvidence?: unknown; specs?: unknown; requestedDeliveryDate?: string | null }
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; similar?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
 const drafts = new Map<string, Draft>() // 대화마다 초안 하나
+const consents = new Map<string, { includedLines: { rawText: string; itemName: string; requestedQty: string | null; requestedUom: string | null; specs?: unknown; missingFields?: string[] }[]; text: string; consent?: string }>() // 대화와 턴마다 용역 제외 동의
 const lineIdsOf = (id: string) => id === 'line-1016' ? [id, `${id}-2`] : id.startsWith('line-') ? [id] : []
 
 // 품목 대화는 처음 열 때 만듦
@@ -133,6 +134,24 @@ createServer(async (req, res) => {
     if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
     const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
     return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
+  }
+
+  const scope = url.pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/scope-consent$/)
+  if (scope && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { turnId, consent } = await readJson(req) as { turnId: string; consent: string }
+    const asked = consents.get(`${scope[1]} ${turnId}`)
+    if (!asked || asked.text.includes('동의 없음')) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    if (asked.text.includes('동의 보존')) return fail('RETENTION_EXPIRED', '보존 기간이 지난 대화입니다.')
+    if (consent === 'AGREED' && asked.text.includes('동의 잠김')) return fail('DRAFT_NOT_EDITABLE', '지금은 고칠 수 없는 구매요청입니다.')
+    await wait(300)
+    const first = !asked.consent
+    asked.consent ??= consent
+    if (first && consent === 'AGREED') drafts.set(scope[1]!, { purchaseRequestId: randomUUID(), versionNo: 1, status: 'ANSWER_WAIT', lines: asked.includedLines.map((l, i) => ({ ...l, purchaseRequestLineId: randomUUID(), lineNo: i + 1, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', missingFields: ['requestedDeliveryDate', ...(l.requestedQty ? [] : ['requestedQty', 'requestedUom']), ...(l.missingFields?.includes('specs') ? ['specs'] : [])], needsReconfirm: [], specs: l.specs ?? null, requestedDeliveryDate: null })) as Draft['lines'] })
+    if (first && asked.text.includes('동의 유실')) return res.destroy()
+    const { purchaseRequestId, versionNo, lines, status: now } = asked.consent === 'AGREED' ? drafts.get(scope[1]!)! : { lines: [] } as Partial<Draft>
+    return json(200, { data: { consent: asked.consent, purchaseRequestId, versionNo, lines, status: now } })
   }
 
   const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission|cancel)$/)
@@ -314,6 +333,12 @@ createServer(async (req, res) => {
         if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
         event('message.delta', { text: part })
         await wait(40)
+      }
+      if (text.includes('용역')) {
+        const unknown = text.includes('모름')
+        const includedLines = [{ rawText: 'M8 볼트 100개', itemName: '육각볼트 M8', requestedQty: '100.000', requestedUom: 'EA', ...(text.includes('규격') && { specs: { category: ['볼트'], specList: [{ specName: '호칭', unit: null, categorical: 'M8' }] }, missingFields: ['specs', 'requestedDeliveryDate'] }) }, { rawText: '모터 한 대', itemName: '모터', requestedQty: unknown ? null : '1.000', requestedUom: unknown ? null : 'EA' }]
+        consents.set(`${id} ${turnId}`, { includedLines, text })
+        event('scope.consent.required', { includedLines, excludedServices: ['모터 설치', '설비 점검'] })
       }
       say('ASSISTANT', answer)
       const summary = summaries.get(id)

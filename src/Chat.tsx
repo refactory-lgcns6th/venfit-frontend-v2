@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
+import type { ScopeConsent } from './consent'
+import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
 import { packKey, packShown, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
 import { afterLoadError, afterSendError } from './failure'
@@ -20,7 +22,7 @@ const PROMISE: Record<Channel, string> = {
   BUYER: '메일 발송과 ERP 전송은 승인한 뒤에만 실행돼요.',
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; drafts?: string[]; choices?: Choice[] }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; drafts?: string[]; choices?: Choice[]; consent?: ScopeConsent }
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
 
@@ -107,6 +109,14 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     void showDraft(purchaseRequestId) // 응답에 없는 초안 상태(등록할 수 있는지)를 가져옴
   }
 
+  // U-015. 동의해서 만든 초안을 물은 답변 아래에 이음
+  const agreed = (messageId: string, purchaseRequestId: string, versionNo: number) => {
+    versions.current.set(purchaseRequestId, Math.max(versionNo, versions.current.get(purchaseRequestId) ?? 0))
+    lastDraft.current = purchaseRequestId
+    setLines((all) => all.map((l) => l.id === messageId ? { ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] } : l))
+    void showDraft(purchaseRequestId)
+  }
+
   const start = () => {
     running.current?.abort()
     running.current = new AbortController()
@@ -144,6 +154,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     holdSending(me.empNo, id.current, text)
     const answerId = `${clientMessageId}-answer`
     let sent = false
+    let turnId = ''
     let completed = false
     const changed = new Set<string>()
     const answer = (change: (line: Line) => Line) => setLines((all) => {
@@ -159,7 +170,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       }
       for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal, dropSending)) {
         sent = true
-        if (type === 'message.delta') {
+        if (type === 'turn.started') {
+          turnId = data.turnId as string
+        } else if (type === 'message.delta') {
           answer((l) => ({ ...l, text: l.text + data.text }))
         } else if (type === 'draft.updated') {
           const { purchaseRequestId, versionNo } = data as Draft
@@ -172,6 +185,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
+        } else if (type === 'scope.consent.required' && channel === 'REQUESTER') {
+          answer((l) => ({ ...l, consent: { ...data as Omit<ScopeConsent, 'turnId'>, turnId } }))
         } else if (type === 'turn.completed') {
           completed = true
           break // 서버가 연결을 늦게 닫아도 기다리지 않음
@@ -253,6 +268,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const draftLines: Record<string, DraftLine> = Object.fromEntries(Object.values(drafts).flatMap((d) => d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId: d.purchaseRequestId }])))
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
+  const lastConsent = lines.findLast((l) => l.consent)
   const locked = phase !== 'idle' || saving || settling > 0
   const draftCard = (d: string) => (
     <DraftCard
@@ -290,7 +306,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
           {waiting && <div className="msg-ai working enter"><span className="ai-mark" aria-hidden="true" /><p><span className="shimmer">요청을 읽는 중</span></p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>

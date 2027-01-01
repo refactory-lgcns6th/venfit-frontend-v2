@@ -15,7 +15,7 @@ test('없거나 보존 기간이 지난 대화는 닫고, 그 밖의 실패는 �
 })
 
 test('잠깐의 장애만 다시 보낼 수 있고, 답변 도중에 끊기면 다시 불러옴', () => {
-  for (const code of ['NETWORK', 'UNKNOWN', 'CUT', 'ERP_UNAVAILABLE', 'POLICY_UNAVAILABLE']) assert.equal(afterSendError(error(code)).again, 'resend', code)
+  for (const code of ['NETWORK', 'UNKNOWN', 'NETWORK_NOT_ALLOWED', 'CUT', 'ERP_UNAVAILABLE', 'POLICY_UNAVAILABLE']) assert.equal(afterSendError(error(code)).again, 'resend', code)
   for (const code of ['USAGE_LIMIT_REACHED', 'FORBIDDEN', 'IDEMPOTENCY_CONFLICT']) assert.deepEqual(afterSendError(error(code)), { phase: 'idle', text: '오류 문구', again: undefined }, code)
   assert.equal(afterSendError().again, 'reload')
 })

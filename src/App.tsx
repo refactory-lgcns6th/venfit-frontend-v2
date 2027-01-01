@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
+import { ChatList } from './ChatList'
 import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
@@ -16,6 +17,8 @@ const openChat = () => {
 export function App() {
   const [session, setSession] = useState<Session>({ at: 'loading' })
   const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
+  const [createdId, setCreatedId] = useState<string>()
+  const [turns, setTurns] = useState(0)
   const [logoutError, setLogoutError] = useState('')
   const leaving = useRef(false)
 
@@ -29,14 +32,17 @@ export function App() {
     addEventListener('popstate', onMove)
     return () => removeEventListener('popstate', onMove)
   }, [])
-  const newChat = () => {
-    if (location.pathname !== '/') history.pushState(null, '', '/')
-    setChat((c) => ({ id: undefined, opened: c.opened + 1 }))
+  const open = (id?: string) => {
+    const path = id ? `/chat/${encodeURIComponent(id)}` : '/'
+    if (id && path === location.pathname) return // 보던 대화를 다시 누르면 쓰던 글과 받던 답변을 그대로 둠
+    if (path !== location.pathname) history.pushState(null, '', path)
+    setChat((c) => ({ id, opened: c.opened + 1 }))
   }
   const onCreated = (empNo: string, id: string) => {
     moveUnsent(empNo, id)
     history.pushState(null, '', `/chat/${encodeURIComponent(id)}`)
     setChat((c) => ({ ...c, id }))
+    setCreatedId(id)
   }
 
   const logout = () => {
@@ -72,9 +78,15 @@ export function App() {
       // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
       const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
       return (
-        <Shell me={me} onNewChat={channel && newChat} onLogout={logout} error={logoutError}>
+        <Shell
+          me={me}
+          onNewChat={channel && (() => open())}
+          list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onOpen={open} onSignedOut={signedOut} />}
+          onLogout={logout}
+          error={logoutError}
+        >
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onSignedOut={signedOut} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

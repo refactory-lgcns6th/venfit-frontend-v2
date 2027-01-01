@@ -42,6 +42,16 @@ const compare = (n: number, made: Map<number, string>, names: Map<number, string
   return all.at(-1)!
 }
 
+const reviews = new Map<number, Record<string, any>[]>()
+const rankOf = (n: number, basis: Record<string, any>, why: string) => {
+  const able = basis.rows.filter((r: any) => r.inclusion === 'INCLUDED').sort((a: any, b: any) => Number(b.meetsRequestedDate) - Number(a.meetsRequestedDate) || a.finalAmount - b.finalAmount || a.expectedArrivalDate.localeCompare(b.expectedArrivalDate))
+  const rows: Record<string, any>[] = [...able, ...basis.rows.filter((r: any) => r.inclusion !== 'INCLUDED')].map((r: any, i) => ({ ...r, quoteComparisonRowId: randomUUID(), meetsRequired: i < able.length, rank: i < able.length ? i + 1 : null, reason: i ? null : '희망 입고일 안에 받을 수 있고 요청한 규격과 수량이 모두 맞음', reasonEvidenceIds: [] }))
+  const made = reviews.get(n) ?? []
+  reviews.set(n, made)
+  made.push({ basis: basis.quoteComparisonId, quoteComparisonId: `rev-${n}-${made.length + 1}`, versionNo: made.length + 1, status: 'READY', rankingBasis: 'BASE', rankingBasisReason: '최근 유효 선정 이력이 3건(10건 미만)으로 기본 순위를 적용했습니다.', isFallbackModel: false, fallbackAckAt: null, earlyDecision: why ? { reason: why } : null, basisQty: basis.basisQty, basisUom: basis.basisUom, selection: null, rows, createdAt: new Date().toISOString() })
+  return made.at(-1)!
+}
+
 type Reply = { json: (status: number, body: unknown) => unknown; fail: (code: string, message: string) => unknown }
 
 // 받은 견적과 비교표. 로그인과 역할은 부르는 쪽에서 확인함. 다룬 주소면 true
@@ -54,6 +64,39 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     if (!q || (source && !q.sourceDocId)) fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
     else if (source) res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('견적서.pdf')}` }).end('%PDF-1.4\n%%EOF\n')
     else json(200, { data: q })
+    return true
+  }
+
+  // U-090, U-091, U-092. 견적이 없는 업체가 있으면 회신 기한 전으로 봄. 사유에 '협상'을 쓰면 협상 중으로 봄. PR-2026-1013은 업체를 선정한 뒤 끝남
+  const reviewing = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/final-reviews|final-reviews\/rev-(\d+)-(\d+))$/)
+  if (reviewing) {
+    const n = Number(reviewing[1] ?? reviewing[2])
+    const { made, names, closed } = line(n)
+    if (n === 1013 && !reviews.has(n)) {
+      const review = rankOf(n, compare(n, made, names, '2026-12-24'), '')
+      review.status = 'CONFIRMED'
+      review.selection = { rfqVendorId: 'rv-1', quoteId: 'q-3', reason: '납기와 품질을 함께 봄', selectedBy: 'E2001', selectedAt: '2026-12-26T06:00:00Z' }
+    }
+    await wait(500)
+    const all = reviews.get(n) ?? []
+    const last = all.at(-1)
+    if (req.method === 'POST') {
+      const { basisQuoteComparisonId, earlyDecision } = await readJson(req) as { basisQuoteComparisonId: string; earlyDecision?: { reason?: string } }
+      const basis = comparisons.get(n)?.at(-1)
+      const why = earlyDecision?.reason?.trim() ?? ''
+      if (req.headers['x-xsrf-token'] !== 'mock-csrf') fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      else if (!req.headers['idempotency-key']) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+      else if (closed) fail('LINE_CLOSED', '끝난 업무입니다.')
+      else if (basis?.quoteComparisonId !== basisQuoteComparisonId) fail('REVIEW_VERSION_STALE', '최신 비교표가 아닙니다. 비교표를 다시 확인해 주세요.')
+      else if (why.includes('협상')) fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
+      else if (!why && basis!.rows.some((r: any) => !r.quoteId)) fail('REASON_REQUIRED', '회신 기한 전 견적을 받지 못한 업체가 있어 조기 진행 사유가 필요합니다.')
+      else json(200, { data: last?.basis === basisQuoteComparisonId && (last.earlyDecision?.reason ?? '') === why ? last : rankOf(n, basis!, why) })
+      return true
+    }
+    const found = all[Number(reviewing[3]) - 1]
+    if (reviewing[1]) json(200, { data: all.slice(-1).map(({ quoteComparisonId, versionNo, rankingBasis, status, createdAt }) => ({ quoteComparisonId, versionNo, rankingBasis, status, createdAt })), meta: { nextCursor: null } })
+    else if (found) json(200, { data: found })
+    else fail('NOT_FOUND', '최종 검토판을 찾을 수 없습니다.')
     return true
   }
 

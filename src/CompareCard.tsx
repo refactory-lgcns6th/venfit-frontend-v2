@@ -5,6 +5,7 @@ import { barsOf, cellsOf, summaryOf, type Comparison } from './compare'
 import { amount, specsOf, whenOf } from './format'
 import { day, type Quote } from './quote'
 import { QuotePanel } from './QuotePanel'
+import { ReviewCard } from './ReviewCard'
 import { dateOf } from './rfq'
 
 type Props = {
@@ -29,11 +30,18 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
   const [typed, setTyped] = useState<string>() // 없으면 비교표의 가정 발주일을 보여 줌
   const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
+  const [said, setSaid] = useState<string>() // 비교표를 다시 계산한 까닭
+  const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 비교표가 바뀌어도 남음
   const box = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement>(null)
   const id = useId()
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/comparisons`
 
+  const lock = (code: string) => {
+    setLocked(FROZEN[code])
+    setSaid(undefined) // 앞서 알린 까닭이 맞지 않게 됨
+    if (code === 'LINE_CLOSED') onGone() // 위의 표도 끝난 업무로 바꿈
+  }
   useEffect(() => { box.current!.focus() }, [])
   // 표가 나오면 카드 머리부터 보이게 함. 처음에는 카드가 짧아 맨 아래를 따라가고 있음
   const placed = useRef(false)
@@ -54,8 +62,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
     setError(undefined)
     void (locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
       if (signal.aborted || !FROZEN[e.code]) throw e
-      setLocked(FROZEN[e.code])
-      if (e.code === 'LINE_CLOSED') onGone() // 위의 표도 끝난 업무로 바꿈
+      lock(e.code)
       return last()
     })).then(
       (data) => {
@@ -98,9 +105,10 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
     return () => stop.abort()
   }, [found])
 
-  const again = (date?: string) => {
+  const again = (date?: string, why?: string) => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 계산하는 동안 누른 버튼을 쓸 수 없음
+    setSaid(why)
     setAsked({ date })
   }
   const keyOf = (rfqVendorId: string) => `quote-${rfqVendorId}`
@@ -110,11 +118,13 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
   const specs = specsOf(found?.item.specs)
   const today = dateOf(new Date())
   return (
+    <>
     <Card title="견적 비교" meta={found && `요청 수량 ${amount(found.basisQty, found.basisUom)} 기준`} box={box} linked={!!shown}>
       <div className="card-body">
         <div role="status">
           {state === 'loading' && <p className="muted">견적을 비교하고 있어요.</p>}
           {error && <p className="err">{error}</p>}
+          {said && <p>{said}</p>}
           {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}
           {state === 'done' && locked && <p>{locked} {found ? '마지막으로 만든 비교표를 보여 드려요.' : '비교표를 새로 만들 수 없어요. 만들어 둔 비교표도 없어요.'}</p>}
         </div>
@@ -172,8 +182,20 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
           )}
         </>
       )}
-      {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => again(asked.date)}>다시 확인</button></div>}
+      {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => again(asked.date, said)}>다시 확인</button></div>}
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} onSignedOut={onSignedOut} />}
     </Card>
+    {found && (
+      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code) => {
+        if (FROZEN[code]) {
+          box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+          lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
+        } else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, '그사이 견적이 바뀌었어요. 비교표에서 바뀐 견적을 확인해 주세요.')
+        else if (code === 'NOT_FOUND') again(found.assumedOrderDate)
+        else return false
+        return true
+      }} onSignedOut={onSignedOut} />
+    )}
+    </>
   )
 }

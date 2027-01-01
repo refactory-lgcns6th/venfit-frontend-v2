@@ -63,6 +63,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'ALREADY_ATTRIBUTED') return already()
+      if (code === 'NOT_FOUND') return onLinked() // 다른 담당자가 먼저 연결해 볼 수 없게 됨
       setError(message)
       setSaving(undefined)
     }

@@ -50,7 +50,7 @@ export function UnlinkedReplies({ empNo, onSignedOut }: { empNo: string; onSigne
     void load(cursor)
   }
   const changed = (to?: string[] | string) => {
-    top.current!.focus({ preventScroll: true })
+    top.current?.focus({ preventScroll: true }) // 저장하는 동안 패널을 닫았을 수 있음
     setSaid(typeof to === 'string' ? to : to ? '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.' : '이미 연결됐거나 볼 수 없게 된 회신이에요.')
     setPage(undefined)
     void load()

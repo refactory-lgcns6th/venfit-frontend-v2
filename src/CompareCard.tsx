@@ -6,6 +6,7 @@ import { amount, specsOf, whenOf } from './format'
 import { day, type Quote } from './quote'
 import { QuotePanel } from './QuotePanel'
 import { dateOf } from './rfq'
+import { useDownload } from './useDownload'
 
 type Props = {
   lineId: string
@@ -29,17 +30,20 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
   const [typed, setTyped] = useState<string>() // 없으면 비교표의 가정 발주일을 보여 줌
   const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
+  const file = useDownload(onSignedOut) // 다른 업체의 패널로 바꿔도 앞서 누른 결과를 알림
   const box = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement>(null)
   const id = useId()
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/comparisons`
 
   useEffect(() => { box.current!.focus() }, [])
+  useEffect(() => { if (frozen) setLocked((old) => old ?? '새로 계산할 수 없는 업무라') }, [frozen]) // 열어 둔 사이에 바뀔 수 있음
   // 표가 나오면 카드 머리부터 보이게 함. 처음에는 카드가 짧아 맨 아래를 따라가고 있음
   const placed = useRef(false)
   useLayoutEffect(() => {
     if (state === 'loading' || placed.current) return
     placed.current = true
+    if (!box.current!.contains(document.activeElement)) return // 기다리는 동안 다른 일을 시작함
     onStay()
     box.current!.scrollIntoView({ block: 'start' })
   }, [state])
@@ -142,7 +146,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
                   const c = cellsOf(r, found.basisUom, today)
                   const name = r.vendorName ?? '업체명 없음'
                   return (
-                    <tr key={r.quoteComparisonRowId} className={r.quoteId ? `click${r === shown ? ' on' : ''}` : undefined} onClick={r.quoteId ? (e) => { opener.current = e.currentTarget.querySelector('.link'); onPanel(keyOf(r.rfqVendorId)) } : undefined}>
+                    <tr key={r.rfqVendorId /* 다시 계산해도 패널을 닫을 때 돌아갈 버튼이 남음 */} className={r.quoteId ? `click${r === shown ? ' on' : ''}` : undefined} onClick={r.quoteId ? (e) => { opener.current = e.currentTarget.querySelector('.link'); onPanel(keyOf(r.rfqVendorId)) } : undefined}>
                       <th scope="row" className="vname"><b>{name}</b><span>{c.standing}</span></th>
                       <td className="r">{c.amount}{c.unitPrice && <span className="sub">{c.unitPrice}</span>}</td>
                       <td>{c.arrival}{c.meets && <span className="sub">{c.meets}</span>}{c.basis && <span className="sub">{c.basis}</span>}</td>
@@ -160,6 +164,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
             <p>업체가 제시한 최종 금액만 비교하고 단가는 참고로 보여 드려요.{found.rows.some((r) => r.arrivalBasis?.kind === 'BUSINESS_DAYS' && r.expectedArrivalDate) && ` 영업일 계산에 쓴 달력: ${found.calendarKey}`}</p>
             {quotes && Object.values(quotes).includes(null) && <p>일부 견적은 금액의 원문 위치와 담당자가 확인한 근거를 불러오지 못했어요.</p>}
             <p>{whenOf(found.createdAt)}에 만든 비교표</p>
+            {!shown && file.status}
           </div>
           {!locked && (
             <form className="card-form" aria-label="가정 발주일 바꾸기" onSubmit={(e) => { e.preventDefault(); again(typed ?? found.assumedOrderDate) }}>
@@ -173,7 +178,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
         </>
       )}
       {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => again(asked.date)}>다시 확인</button></div>}
-      {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} onSignedOut={onSignedOut} />}
+      {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
   )
 }

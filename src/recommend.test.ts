@@ -14,6 +14,13 @@ test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () =
 
 test('모두 제외돼 사유가 비면 조건에 안 맞는다고 단정하지 않음', () => assert.equal(stateOf(run({ result: 'NONE', vendors: [] }))!.text, '추천할 수 있는 업체가 없어요.'))
 
+test('한도에 닿아 멈춘 추천은 기다리게 하지 않고, 조회 실패만 다시 확인하게 함', () => {
+  const stopped = stateOf(run({ status: 'STOPPED', result: null, vendors: [] }))!
+  assert.match(stopped.text, /한도에 닿아/)
+  assert.equal(stopped.wait, undefined)
+  assert.equal(stateOf(run({ result: 'LOOKUP_FAILED', vendors: [] }))!.wait, true)
+})
+
 test('끝나지 않은 추천은 다시 확인할 수 있고, 업체가 있으면 안내가 없음', () => {
   assert.ok(stateOf()!.wait)
   assert.ok(stateOf(run({ status: 'RANKING', result: null, vendors: [] }))!.wait)
@@ -48,7 +55,18 @@ test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 
 test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 줌', () => {
   const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger: 'ADDED_CONDITION', result: null, vendors: [], ...change })
   assert.deepEqual(shownOf([again({ status: 'EVALUATING' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: false })
-  assert.deepEqual(shownOf([again({ status: 'FAILED' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: true })
+  assert.deepEqual(shownOf([again({ status: 'FAILED' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: '바꾼 조건으로 다시 추천하지 못했어요.' })
   assert.equal(shownOf([again({ status: 'DONE', result: 'NONE' }), run()])!.evalRunId, 'r2') // 추천이 0곳이어도 새 결과임
   assert.match(stateOf(again({ status: 'EVALUATING' }))!.text, /다시 추천하고/)
+})
+
+test('다시 평가하다 한도에 닿은 것과 조회하지 못한 것을 구분해 알림', () => {
+  for (const trigger of ['EVIDENCE_REQUEST', 'ADDED_CONDITION']) {
+    const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger, result: null, vendors: [], ...change })
+    const why = (change: Partial<Run>) => shownOf([again(change), run()])!.next!.stopped
+    assert.match(String(why({ status: 'STOPPED' })), /^정해진 한도에 닿아 .*못했어요\.$/)
+    assert.match(String(why({ status: 'DONE', result: 'LOOKUP_FAILED' })), /^업체를 조회하지 못해 .*못했어요\.$/)
+    assert.doesNotMatch(String(why({ status: 'FAILED' })), /한도|조회/)
+    assert.match(stateOf(again({ status: 'STOPPED' }))!.text, /^정해진 한도에 닿아/) // 앞 추천이 없음
+  }
 })

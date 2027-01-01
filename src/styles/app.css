@@ -181,7 +181,8 @@ button.todo-row:hover { background: var(--bg); }
 .toast { display: flex; align-items: center; gap: 12px; width: min(320px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--muted); font-size: 13px; text-align: left; box-shadow: var(--shadow-float); animation: slide 320ms var(--ease) backwards; }
 .toast .ai-mark { flex: none; background-image: var(--m-completed); }
 .toast > span:last-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-@keyframes slide { from { opacity: 0; transform: translateX(24px); } }
+@keyframes slide { from { opacity: 0; transform: translateX(16px); } }
+
 /* 카드 */
 .card { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); box-shadow: var(--shadow-card); overflow: hidden; }
 .card:focus { outline: none; }
@@ -199,6 +200,26 @@ button.todo-row:hover { background: var(--bg); }
 
 /* 표 */
 .tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; }
+thead th { padding: 8px; border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+tbody :is(th, td) { padding: 10px 8px; border-bottom: 1px solid var(--line-soft); font-weight: 400; vertical-align: middle; white-space: nowrap; }
+tbody tr:last-child > * { border-bottom: 0; }
+tr > :first-child { padding-left: 18px; }
+tr > :last-child { padding-right: 18px; }
+.vname b { display: block; font-size: 14px; font-weight: 600; }
+.vname span, td .sub { display: block; font-size: 12.5px; color: var(--muted); }
+.vname .rank { color: var(--accent); font-weight: 600; }
+tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-space: normal; }
+
+/* 판정: 점 + 글자 */
+.v { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
+.v::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.v.ok { color: var(--ok); } .v.ok::before { background: var(--ok-dot); }
+.v.warn { color: var(--warn); } .v.warn::before { background: var(--warn-dot); }
+.v.risk { color: var(--risk); } .v.risk::before { background: var(--risk-dot); }
+.v.unk { color: var(--ink-2); } .v.unk::before { width: 7px; height: 7px; border: 1.5px dashed var(--muted); }
+
 p + .card, .card + .card { margin-top: 14px; }
 .card-foot:empty { display: none; }
 .card .note { margin: 0; font-size: 13px; color: var(--muted); }
@@ -240,25 +261,6 @@ p + .card, .card + .card { margin-top: 14px; }
 .card dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .card dialog p { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
 .card dialog .btn { margin: 0 8px 0 0; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: left; }
-thead th { padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-tbody :is(th, td) { padding: 10px; border-bottom: 1px solid var(--line-soft); font-weight: 400; vertical-align: middle; white-space: nowrap; }
-tbody tr:last-child > * { border-bottom: 0; }
-tr > :first-child { padding-left: 18px; }
-tr > :last-child { padding-right: 18px; }
-.vname b { display: block; font-size: 14px; font-weight: 600; }
-.vname span, td .sub { display: block; font-size: 12.5px; color: var(--muted); }
-.vname .rank { color: var(--accent); font-weight: 600; }
-tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-space: normal; }
-
-/* 판정: 점 + 글자 */
-.v { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
-.v::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.v.ok { color: var(--ok); } .v.ok::before { background: var(--ok-dot); }
-.v.warn { color: var(--warn); } .v.warn::before { background: var(--warn-dot); }
-.v.risk { color: var(--risk); } .v.risk::before { background: var(--risk-dot); }
-.v.unk { color: var(--ink-2); } .v.unk::before { width: 7px; height: 7px; border: 1.5px dashed var(--muted); }
 
 /* 마스코트. 모드마다 색이 다름 */
 :root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); --m-completed: url(../assets/mascot/default-completed.svg); }

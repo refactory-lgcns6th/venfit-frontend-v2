@@ -29,11 +29,12 @@ type Props = {
   channel: Channel
   conversationId?: string // 없으면 새 대화
   onCreated: (conversationId: string) => void
+  alerted: number // 늘어나면 보던 대화는 그대로 두고 카드만 다시 읽음
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, alerted, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -133,6 +134,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       if (signal.aborted) return
       const e = error as ApiError
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      setReads((n) => n + 1) // 볼 수 없게 된 대화면 카드도 다시 확인해 가림
       const { phase, text, again } = afterLoadError(e)
       setPhase(phase)
       setFailure({ text, action: again && { label: '다시 불러오기', run: load } })
@@ -184,6 +186,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
+      setReads((n) => n + 1) // 멈추거나 끊겨도 추천은 바뀌었을 수 있음
       setPhase('idle')
       if (signal.aborted) {
         dropSending()
@@ -243,11 +246,12 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure, drafts, unread])
-  // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
+  // 입력창이 커지거나 카드가 늘어나도 마지막 줄이 가려지지 않게 함
   useEffect(() => {
     const t = thread.current!
     const resized = new ResizeObserver(() => { if (stick.current) t.scrollTop = t.scrollHeight })
     resized.observe(t)
+    resized.observe(t.firstElementChild!) // 위쪽 카드가 늦게 커져도 마지막 줄을 따라감
     return () => resized.disconnect()
   }, [])
 
@@ -289,7 +293,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads + alerted} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}

@@ -18,14 +18,13 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
-  const [busy, setBusy] = useState(true)
+  const [busy, setBusy] = useState(false) // 눌러서 다시 읽는 중. 저절로 읽을 때 버튼을 끄면 초점을 잃음
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLElement>(null)
   const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
 
   useEffect(() => {
     const stop = new AbortController()
-    setBusy(true)
     api<{ runs: Run[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/recommendation`, { signal: stop.signal }).then(
       ({ runs }) => {
         setRun((now) => shownOf(runs, now ?? seen.get(lineId)))
@@ -59,7 +58,7 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
   const vendors = run?.vendors ?? []
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
-  const next = run?.next && (run.next.stopped ? `${WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
+  const next = run?.next && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && '대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.',
     excluded && `제외한 업체: ${excluded}`,
@@ -96,7 +95,7 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
       )}
       {notes.length > 0 && <div className="card-note">{notes.map((note) => <p key={note as string}>{note}</p>)}</div>}
       {(hidden ? hidden.again : failed || state?.wait || run?.next?.stopped === false) && (
-        <div className="card-foot"><button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button></div>
+        <div className="card-foot"><button type="button" className="btn btn-sec" disabled={busy} onClick={() => { onStay(); setBusy(true); setTries((n) => n + 1); box.current!.focus({ preventScroll: true }) }}>다시 확인</button></div>
       )}
     </Card>
   )

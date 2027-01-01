@@ -7,14 +7,14 @@ import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 
 type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean }
-type Send = { executionId: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
+type Send = { executionId: string; requestKey: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
 type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: number; acked?: string; sends: Send[]; clashed?: boolean }
 
 const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체
 const checked = new Set<string>()
 const approved = new Map<string, string>() // 승인의 요청 키 → 발송
 
-const start = (mail: Mail, draftId: string, status: string) => mail.sends.unshift({ executionId: randomUUID(), approvalId: randomUUID(), status, targetId: `${draftId}-v${mail.versionNo}`, startedAt: new Date().toISOString(), externalRef: null })
+const start = (mail: Mail, draftId: string, status: string, key = randomUUID() as string) => mail.sends.unshift({ executionId: randomUUID(), requestKey: key.replaceAll('-', ''), approvalId: randomUUID(), status, targetId: `${draftId}-v${mail.versionNo}`, startedAt: new Date().toISOString(), externalRef: null })
 // 처음 볼 때 씀
 const mailOf = (work: Work, vendorId: number) => {
   const draftId = `d-${work.n}-${vendorId}`
@@ -108,7 +108,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if (mail.subject.includes('종결')) return fail('ERP_NOT_READY', 'ERP에서 종결된 구매요청입니다.', ['CLOSED']), true
   await wait(700)
   const status = mail.subject.includes('실패') ? 'FAILED' : mail.subject.includes('지연') ? 'UNKNOWN' : 'SUCCEEDED'
-  start(mail, draftId, status)
+  start(mail, draftId, status, key)
   approved.set(key, mail.sends[0].executionId)
   work.made.set(vendorId, { FAILED: 'DRAFT_APPROVAL_WAIT', UNKNOWN: 'SEND_RESULT_WAIT', SUCCEEDED: 'REPLY_WAIT' }[status])
   console.log(`메일 발송 ${draftId} ${status}`)

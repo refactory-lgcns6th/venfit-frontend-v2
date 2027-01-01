@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, isSaved, keyFor, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
+import { checkedOf, editOf, failedWith, isSaved, keyFor, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
@@ -67,6 +67,13 @@ test('ERP 승인 전이면 다시 승인하라고 하고 종결됐으면 하지 
   assert.match(refused([]), /다시 승인해 주세요/)
   assert.match(refused(['CLOSED']), /종결된/)
   assert.doesNotMatch(refused(['CLOSED']), /다시 승인/)
+})
+
+test('지금 키로 보낸 메일이 나가지 않았을 때만 다음 승인을 새 키로 보냄', () => {
+  const key = '00000000-0000-4000-8000-000000000001'
+  const sent = (requestKey: string, status: string) => failedWith({ requestKey, status }, key)
+  assert.deepEqual([sent('00000000000040008000000000000001', 'FAILED'), sent(key, 'REJECTED')], [true, true])
+  assert.deepEqual([sent('00000000000040008000000000000002', 'FAILED'), sent(key, 'UNKNOWN'), failedWith({ requestKey: key, status: 'FAILED' })], [false, false, false])
 })
 
 test('보냈는지 모르거나 장애이거나 요청 키가 충돌하면 다음 승인도 같은 키로 보냄', () => {

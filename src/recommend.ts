@@ -1,3 +1,5 @@
+import { dayOf, whenOf, type Spec as AskedSpec } from './format.ts'
+
 type Verdict = 'MET' | 'UNMET' | 'UNKNOWN'
 export type Vendor = {
   vendorId: number
@@ -9,11 +11,24 @@ export type Vendor = {
   specMatch: 'VERIFIED' | 'PARTIAL' | 'NOT_MATCHED' | 'PENDING' | null
   matchedSpecCount: number | null
   totalSpecCount: number | null
-  judgments: { verdict: Verdict }[]
+  judgments: { criterionKey: string; isRequired: boolean; verdict: Verdict }[]
+}
+type Source = { evidenceId: string; sourceUrl?: string | null; locator?: string | null; capturedAt?: string | null; snippet?: string | null; referenceDate?: string | null; checkedAt?: string | null }
+export type Evidence = {
+  vendorNameAtEvaluation?: string
+  bizStatus: string | null
+  bizStatusAsOf: string | null
+  erpTradingStatus: string | null
+  isRefreshing: boolean
+  itemMatch: { internalName: string; vendorRaw?: string } | null
+  specMatches: { specName: string; requested: AskedSpec | null; vendorValue: { rawValue: string } | null; result: 'MATCH' | 'MISMATCH' | 'UNKNOWN'; reviewRequired: boolean }[]
+  judgments: { criterionKey: string; criterionSource: string; verdict: Verdict; reason: string | null; appliesTo?: unknown; validUntil?: string | null; evidences: Source[] }[]
+  unknownItems: { criterionKey: string; reason: string; needed?: string }[]
 }
 export type Run = {
   evalRunId: string
   trigger: string
+  criteria: { criterionKey: string; text?: string }[]
   status: string
   result: 'RECOMMENDED' | 'NONE' | 'LOOKUP_FAILED' | null
   noneReason: string | null
@@ -80,4 +95,50 @@ export function judgedOf({ judgments }: Vendor) {
   const count = (verdict: string) => judgments.filter((j) => j.verdict === verdict).length
   const rest = [['미충족', count('UNMET')], ['미확인', count('UNKNOWN')]].filter(([, n]) => n).map(([name, n]) => `${name} ${n}개`)
   return { text: `${judgments.length}개 중 ${count('MET')}개 충족`, sub: rest.join(' · ') || undefined }
+}
+
+export const ERP: Record<string, string> = { TRADABLE: '거래 가능', RESTRICTED: '거래 제한', UNREGISTERED: 'ERP 미등록', LOOKUP_FAILED: '조회 실패' }
+export const SPEC_RESULT = { MATCH: ['일치', 'ok'], MISMATCH: ['불일치', 'risk'], UNKNOWN: ['미확인', 'unk'] }
+const VERDICT = { MET: ['충족', 'ok'], UNMET: ['미충족', 'risk'], UNKNOWN: ['미확인', 'unk'] }
+const SOURCE: Record<string, string> = { BASE: '기본 조건', CUSTOMER_ITEM: '회사 관리 조건', PR_EXTRA: '이번 요청 조건', BUYER_ADDED: '담당자가 추가한 조건' }
+const UNKNOWN: Record<string, string> = {
+  NOT_TRIED: '아직 찾아보지 않음', NO_RESULT: '찾아봤지만 자료가 없음', ACCESS_BLOCKED: '자료에 접근할 수 없음', AMBIGUOUS: '자료만으로 판단하기 어려움',
+  SEARCH_ERROR: '찾는 중 오류가 남', CONFLICT: '자료끼리 내용이 다름', LIMIT_REACHED: '정해진 탐색 한도에 닿음', GRAPH_UNAVAILABLE: '스펙을 대조하지 못함',
+}
+
+const NEEDED = new Map([
+  ['company_name', '업체명'], ['business_no', '사업자등록번호'], ['business_status', '영업 상태'], ['headquarters_address', '본사 주소'], ['site_address', '사업장 주소'],
+  ['product_spec', '제품 규격'], ['supply_kind', '공급 형태'], ['manufacturing_process', '제조·가공 공정'], ['processable_material', '가공할 수 있는 소재'],
+  ['production_equipment_type', '생산설비 종류'], ['production_equipment_spec', '생산설비 사양'], ['inspection_equipment', '검사설비'],
+  ['management_certification', '경영시스템 인증'], ['product_certification', '제품 인증'],
+  ['revenue', '매출액'], ['operating_profit', '영업이익'], ['total_assets', '자산총계'], ['total_liabilities', '부채총계'], ['total_equity', '자본총계'],
+])
+
+// 조건 문구와 필수인지는 표를 만든 U-040에만 있음. 문구가 없으면 조건을 넣은 곳으로 구분함
+export function judgmentsOf({ judgments, unknownItems }: Evidence, vendor: Vendor, criteria: Run['criteria']) {
+  const known = new Set(judgments.map((j) => j.criterionKey))
+  const rest = unknownItems.filter((u) => !known.has(u.criterionKey)).map((u) => ({ criterionKey: u.criterionKey, criterionSource: '', verdict: 'UNKNOWN' as const, reason: null, appliesTo: null, validUntil: null, evidences: [] }))
+  return [...judgments, ...rest].map((j) => {
+    const unknown = unknownItems.find((u) => u.criterionKey === j.criterionKey)
+    return {
+      criterionKey: j.criterionKey,
+      label: (criteria.find((c) => c.criterionKey === j.criterionKey)?.text || SOURCE[j.criterionSource] || '조건') + (vendor.judgments.some((v) => v.criterionKey === j.criterionKey && v.isRequired) ? ' · 필수' : ''),
+      result: VERDICT[j.verdict][0], tone: VERDICT[j.verdict][1], reason: j.reason, limited: !!j.appliesTo, validUntil: j.validUntil && dayOf(j.validUntil), evidences: j.evidences,
+      missing: unknown && [UNKNOWN[unknown.reason] ?? unknown.reason, NEEDED.has(unknown.needed!) && `필요한 자료: ${NEEDED.get(unknown.needed!)}`].filter(Boolean).join(' · '),
+    }
+  })
+}
+
+function webUrl(text: string) {
+  try {
+    const url = new URL(text)
+    return /^https?:$/.test(url.protocol) ? url : undefined
+  } catch {}
+}
+
+// 수집한 주소라 웹 주소일 때만 링크로 만듦
+export function evidenceOf(e: Source) {
+  const url = webUrl(e.sourceUrl ?? '')
+  const at = [e.referenceDate && `${dayOf(e.referenceDate)} 기준`, e.capturedAt && `${whenOf(e.capturedAt)} 수집`, e.checkedAt && `${whenOf(e.checkedAt)} 확인`]
+  return { href: url?.href, host: url?.host, text: [e.locator, ...at].filter(Boolean).join(' · ') }
 }

@@ -1,7 +1,12 @@
+import { readEvents, type SseEvent } from './sse.ts'
+
 // API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, traceId } }
 
 export type Role = 'REQUESTER' | 'BUYER' | 'ADMIN' | 'OPERATOR'
 export type Me = { empNo: string; displayName: string; roles: Role[]; erpScopes: string[] }
+export type Channel = 'REQUESTER' | 'BUYER'
+export type ChatMessage = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; createdAt: string }
+export type Conversation = { conversationId: string; isReadOnly: boolean; readOnlyReason: string | null; messages: ChatMessage[] }
 
 export class ApiError extends Error {
   code: string
@@ -11,21 +16,56 @@ export class ApiError extends Error {
   }
 }
 
+// 어느 화면에서나 뜻이 같은 코드의 문구. 화면마다 따로 정한 문구가 먼저임.
+// 사유가 서버 문장에만 있는 VALIDATION_FAILED는 넣지 않음
+const TEXT: Record<string, string> = {
+  NETWORK_NOT_ALLOWED: '사내망이나 VPN에 연결한 뒤 다시 시도해 주세요.',
+  FORBIDDEN: '권한이 없거나 로그인 정보가 맞지 않아 처리하지 못했어요. 화면을 새로 고쳐도 같으면 벤핏 관리자에게 문의해 주세요.',
+  NOT_FOUND: '대상을 볼 수 없어요. 없어졌거나 볼 권한이 없을 수 있어요.',
+  USAGE_LIMIT_REACHED: '정해진 사용 한도에 닿아 더 진행하지 못했어요.',
+  ERP_UNAVAILABLE: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  POLICY_UNAVAILABLE: '벤핏이 지금 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  RETENTION_EXPIRED: '보존 기간이 지난 대화예요. 새 대화를 시작해 주세요.',
+  SESSION_READ_ONLY: '끝난 대화예요. 새 대화를 시작해 주세요.',
+}
+
+type Options = { body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
+
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-export async function api<T>(method: 'GET' | 'POST', path: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+type Method = 'GET' | 'POST'
+
+async function request(method: Method, path: string, accept: string, { body, idempotencyKey, signal }: Options) {
+  const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
-  const res = await fetch(`/api/v1${path}`, { method, headers }).catch(() => {
+  const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
+    signal?.throwIfAborted()
     throw new ApiError('NETWORK', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.')
   })
+  if (res.ok) return res
+  // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
+  const error = (await res.json().catch(() => null))?.error
+  throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+}
+
+export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+  const res = await request(method, path, 'application/json', options)
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => null)
-  if (res.ok && body) return body.data
-  // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
-  throw new ApiError(body?.error?.code ?? 'UNKNOWN', body?.error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  options.signal?.throwIfAborted()
+  if (!body) throw new ApiError('UNKNOWN', '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  return body.data
+}
+
+// U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
+export async function* sendMessage(conversationId: string, clientMessageId: string, text: string, signal: AbortSignal): AsyncGenerator<SseEvent> {
+  const path = `/chat/sessions/${encodeURIComponent(conversationId)}/messages`
+  const res = await request('POST', path, 'text/event-stream', { body: { clientMessageId, text }, idempotencyKey: clientMessageId, signal })
+  if (res.body) yield* readEvents(res.body)
 }
 
 export const loginUrl = (returnTo: string) => `/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`

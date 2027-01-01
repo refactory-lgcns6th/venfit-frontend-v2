@@ -75,6 +75,8 @@ a { color: inherit; text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 10px; font-weight: 700; font-size: 16px; color: #fff; letter-spacing: -0.01em; }
 /* 앱 아이콘: 그라데이션 사각형 안 흰 VF 로고(파비콘과 같은 그림) + 워드마크 */
 .brand-icon { width: 24px; height: 24px; flex: none; display: block; }
+.new-btn { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--side-line); background: rgba(255,255,255,0.05); color: #fff; font-size: 14px; font-weight: 500; }
+.new-btn:hover { background: var(--side-2); }
 .side-scroll { flex: 1; min-height: 0; }
 .side-err { margin: 0 10px; font-size: 12.5px; color: var(--side-text); }
 .me { display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; border-top: 1px solid var(--side-line); }
@@ -101,17 +103,76 @@ a { color: inherit; text-decoration: none; }
 .main { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
 .col { width: 100%; max-width: 780px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 22px; }
 .top { display: flex; align-items: center; flex: none; height: 56px; padding: 0 22px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.top h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .home { gap: 34px; padding-top: 56px; }
 .hello h2 { margin: 0 0 6px; font-size: 28px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.3; color: var(--ink-2); }
 .hello b { font-weight: 700; color: var(--ink); }
 
+/* 대화 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.msg-user { align-self: flex-end; max-width: 78%; padding: 10px 15px; border-radius: 16px 16px 4px 16px; background: var(--soft); color: var(--ink); white-space: pre-wrap; }
+.msg-ai { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 12px; }
+.msg-ai p { margin: 0; padding-top: 3px; white-space: pre-wrap; }
+.msg-ai .note, .msg-user + .note { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.msg-user + .note { align-self: flex-end; margin: -14px 0 0; }
+.msg-ai .btn { margin-top: 10px; }
+.msg-ai.error p { color: var(--risk); }
+.shimmer { background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 35%, var(--shimmer-hi) 50%, var(--ink) 65%, var(--ink) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.2s linear infinite; font-size: 14.5px; font-weight: 500; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.enter { animation: enter 420ms var(--ease) backwards; }
+@keyframes enter { from { opacity: 0; transform: translateY(10px); } }
+
 /* 마스코트. 모드마다 색이 다름 */
-:root { --m-idle: url(../assets/mascot/default-idle.svg); }
-:root[data-theme~="light"] { --m-idle: url(../assets/mascot/light-idle.svg); }
-:root[data-theme~="dark"] { --m-idle: url(../assets/mascot/dark-idle.svg); }
-.ai-mark { display: block; width: 32px; height: 32px; background: var(--m-idle) center / contain no-repeat; }
+:root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); }
+:root[data-theme~="light"] { --m-idle: url(../assets/mascot/light-idle.svg); --m-working: url(../assets/mascot/light-working.svg); --m-error: url(../assets/mascot/light-error.svg); }
+:root[data-theme~="dark"] { --m-idle: url(../assets/mascot/dark-idle.svg); --m-working: url(../assets/mascot/dark-working.svg); --m-error: url(../assets/mascot/dark-error.svg); }
+.ai-mark { position: relative; display: block; width: 32px; height: 32px; background: var(--m-idle) center / contain no-repeat; }
 .hello .ai-mark { margin-bottom: 14px; }
+.msg-ai.working .ai-mark { background-image: var(--m-working); }
+.msg-ai.error .ai-mark { background-image: var(--m-error); }
+
+/* 일하는 중: 마스코트 둘레와 입력창 테두리에 빛이 돎 */
+@property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes ring { to { --spin: 360deg; } }
+.msg-ai.working .ai-mark::before {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  background: conic-gradient(from var(--spin), transparent 0deg 200deg, var(--sig-b) 290deg, var(--glow) 340deg, transparent 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: ring 2.4s linear infinite;
+}
+
+/* 입력창 */
+.dock { flex: none; padding: 6px 28px 20px; }
+.dock-in { max-width: 780px; margin: 0 auto; }
+.dock-note { margin: 8px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--canvas); font-size: 13px; color: var(--ink-2); transition: border-color 120ms, background-color 120ms, color 120ms; }
+.chip:hover { border-color: #BFC5F5; background: var(--accent-tint); color: var(--ink); }
+.composer { position: relative; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--canvas); box-shadow: 0 6px 20px -12px rgba(20,22,31,0.25); transition: border-color 120ms, box-shadow 120ms; }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus), 0 6px 20px -12px rgba(20,22,31,0.25); }
+.composer-field { position: relative; padding: 14px 16px 6px; font-size: 15px; min-height: 52px; }
+.composer-field textarea, .ghost { font: inherit; line-height: 1.6; letter-spacing: inherit; width: 100%; margin: 0; padding: 0; border: 0; }
+.composer-field textarea { position: relative; z-index: 1; resize: none; background: transparent; color: var(--ink); outline: none; height: 26px; }
+.composer-field textarea::placeholder { color: var(--faint); }
+.ghost { position: absolute; inset: 14px 16px auto; color: var(--faint); pointer-events: none; white-space: pre-wrap; }
+.ghost .typed { color: transparent; }
+.ghost kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+.composer-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px 10px; }
+.composer-bar .hint { font-size: 12.5px; color: var(--faint); margin-left: 4px; }
+.send { margin-left: auto; width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--midnight); color: #fff; display: grid; place-items: center; }
+.send[disabled] { background: var(--soft-2); color: var(--faint); cursor: default; }
+.stop { margin-left: auto; height: 34px; padding: 0 12px 0 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--canvas); font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
+.stop i { width: 9px; height: 9px; border-radius: 2px; background: var(--ink); }
+.composer.is-working {
+  border: 1.5px solid transparent;
+  background: linear-gradient(var(--canvas), var(--canvas)) padding-box,
+    conic-gradient(from var(--spin), var(--line-strong) 0deg 190deg, var(--sig-b) 270deg, var(--glow) 320deg, var(--line-strong) 360deg) border-box;
+  box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--sig-b) 35%, transparent);
+  animation: ring 3.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .composer.is-working, .msg-ai.working .ai-mark::before { animation: none; } }
 
 /* 버튼 */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid transparent; font-size: 14px; font-weight: 500; white-space: nowrap; transition: background-color 120ms, border-color 120ms, transform 120ms var(--ease), box-shadow 120ms; background: none; }

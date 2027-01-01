@@ -17,7 +17,7 @@ test('내 정보 조회 실패는 로그인 전, 사내망 밖, 그 밖의 장�
 })
 
 test('로그아웃 실패는 벤핏에서 나갔으면 로그인 화면, 아니면 보던 화면에 남음', () => {
-  assert.deepEqual(afterLogoutError(error('ERP_UNAVAILABLE')), { at: 'login', error: '오류 문구' })
+  assert.deepEqual(afterLogoutError(error('ERP_UNAVAILABLE')), { at: 'login', error: '벤핏에서는 로그아웃했지만 회사 로그인은 끝내지 못했어요.' })
   assert.deepEqual(afterLogoutError(error('AUTH_REQUIRED')), { at: 'login' })
   assert.equal(afterLogoutError(error('FORBIDDEN')), undefined)
 })

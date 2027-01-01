@@ -1,0 +1,58 @@
+import type { Conversation } from './api'
+
+// 이벤트 이름과 알림 종류가 같음(U-032). RECOMMEND_DONE은 추천이 실패하거나 중단돼도 옴
+export const KINDS: Record<string, string> = {
+  NEW_PR: '새 구매요청',
+  PR_REGISTERED: '구매요청 등록',
+  PR_DELETED: '구매요청 삭제',
+  RECOMMEND_DONE: '업체 추천 결과',
+  REPLY_STATUS: '견적 회신 현황',
+  BUYER_REPLY_NEEDED: '답변이 필요한 업체 질문',
+  SEND_LIMIT_REACHED: '메일 발송 한도 도달',
+  LATE_QUOTE: '기한이 지나 온 견적',
+  HUMAN_REVIEW: '확인이 필요한 일',
+  UNROUTED_EVENT: '연결할 곳을 찾지 못한 일',
+}
+export type Notification = { notificationId: string; kind: string; message: string; targetRef?: { purchaseRequestLineIds?: string[]; quoteId?: string; draftId?: string } | null; purchaseRequestId?: string; createdAt: string; readAt?: string | null }
+
+export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
+
+// 여러 품목의 신규 구매요청은 대화 하나로 열지 않음(U-031)
+// shortcut: 대화 찾기로 안내함. 구매요청 상세(U-021) 화면이 생기면 그 화면을 엶
+export const isMany = ({ kind, targetRef }: Notification) => kind === 'NEW_PR' && (targetRef?.purchaseRequestLineIds?.length ?? 0) > 1
+
+// 품목마다 대화가 따로 있어, 알림이 한 품목을 가리키면 그 품목의 대화만 찾음(U-003)
+export const lineOf = ({ targetRef }: Pick<Notification, 'targetRef'>) => targetRef?.purchaseRequestLineIds?.length === 1 ? targetRef.purchaseRequestLineIds[0] : undefined
+export function searchOf(lineId: string | undefined, pr: { erpPrNo: string; lines: { purchaseRequestLineId: string; erpItemCode: string | null; itemName: string }[] }) {
+  const line = pr.lines.find((l) => l.purchaseRequestLineId === lineId)
+  return { prNo: pr.erpPrNo, ...(line && { itemName: line.itemName }), ...(line?.erpItemCode && { itemCode: line.erpItemCode }) }
+}
+
+// 이름이 겹치는 품목이 있어 여러 개가 나오면 대화마다 읽은 품목행(U-004)으로 하나를 고름
+export function ownOf<T>(items: T[], reads: PromiseSettledResult<Pick<Conversation, 'currentStatus'>>[], lineId: string) {
+  const own = items.filter((_, i) => {
+    const r = reads[i]
+    return r.status === 'fulfilled' && r.value.currentStatus.length === 1 && r.value.currentStatus[0].purchaseRequestLineId === lineId
+  })
+  return own.length === 1 ? own[0] : undefined
+}
+
+// 최근 순으로 둠. 읽음 처리보다 늦게 온 옛 응답이 다시 안 읽음으로 되돌리지 않게 함
+export function merge(fresh: Notification[], old: Notification[]) {
+  const rows = new Map(old.map((n) => [n.notificationId, n]))
+  for (const n of fresh) rows.set(n.notificationId, { ...n, readAt: n.readAt ?? rows.get(n.notificationId)?.readAt })
+  return [...rows.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
+// 더 보기로 이어 받을 자리. 기다리는 사이 자리가 바뀌었으면 그대로 두고,
+// 새 첫 쪽이 가진 것과 이어지지 않으면(joined) 사이가 비어 있어 거기서부터 다시 받음
+export const cursorAfter = (old: string | null, after: string, next: string | null, joined: boolean) =>
+  after ? (old === after ? next : old) : joined ? old : next
+
+const TOASTS = 3 // 한꺼번에 와도 화면을 덮지 않게 함. 나머지는 목록에 있음
+
+// 누르려던 알림의 자리가 바뀌지 않게 새 알림은 뒤에 붙임. held면 있던 것을 밀어내지 않음
+export function stack(all: Notification[], fresh: Notification[], held: boolean) {
+  const next = [...all, ...fresh.slice(0, TOASTS).reverse()]
+  return held ? next.slice(0, Math.max(all.length, TOASTS)) : next.slice(-TOASTS)
+}

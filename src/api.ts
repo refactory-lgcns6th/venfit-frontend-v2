@@ -6,7 +6,7 @@ export type Role = 'REQUESTER' | 'BUYER' | 'ADMIN' | 'OPERATOR'
 export type Me = { empNo: string; displayName: string; roles: Role[]; erpScopes: string[] }
 export type Channel = 'REQUESTER' | 'BUYER'
 export type ChatMessage = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; createdAt: string }
-export type Conversation = { conversationId: string; isReadOnly: boolean; readOnlyReason: string | null; messages: ChatMessage[] }
+export type Conversation = { conversationId: string; isReadOnly: boolean; readOnlyReason: string | null; messages: ChatMessage[]; currentStatus: { purchaseRequestLineId: string }[] }
 
 export class ApiError extends Error {
   code: string

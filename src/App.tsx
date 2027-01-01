@@ -5,6 +5,7 @@ import { ChatList } from './ChatList'
 import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
+import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
@@ -69,6 +70,7 @@ export function App() {
         <Shell
           me={me}
           onNewChat={channel && (() => open())}
+          alerts={channel === 'BUYER' && <NotificationPanel onOpen={open} onSignedOut={signedOut} />}
           list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onOpen={open} onSignedOut={signedOut} />}
           onLogout={logout}
           error={logoutError}

@@ -14,8 +14,8 @@ test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 �
 test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
   const draft = (status: string) => ({ draftId: 'd', kind: 'RFQ_MAIL', status })
   const rejected = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('WRITING')] }
-  const again = { ...vendor(2, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('APPROVAL_WAIT'), draft('CLOSED')] }
-  assert.deepEqual(underway(rfq(rejected, again)).map((v) => v.text), ['초안 수정 필요', '초안 승인 대기'])
+  const again = { ...vendor(2, 'DRAFT_APPROVAL_WAIT'), drafts: [draft('WRITING'), draft('CLOSED')] } // 닫힌 초안은 보지 않음
+  assert.deepEqual(underway(rfq(rejected, again)).map((v) => v.text), ['초안 수정 필요', '초안 수정 필요'])
 })
 
 test('보내기 전이거나 결과를 모르는 메일만 할 일로 봄', () => {
@@ -46,6 +46,7 @@ test('한 곳이라도 보냈으면 구매 조건을 보내지 않음', () => {
   assert.deepEqual(bodyOf(rfq(vendor(1, 'SELECTED')), [1], values), { vendorIds: [1], replyDeadline: '2027-01-04T23:59:59+09:00', conditions: { deliveryPlace: '아산', paymentTerms: undefined } })
   const sent = rfq(vendor(1, 'SELECTED'), vendor(2, 'REPLY_WAIT', '2026-12-27T00:00:00Z'))
   assert.ok(sentAny(sent))
+  assert.ok(!sentAny(rfq(vendor(1, 'DRAFT_APPROVAL_WAIT')))) // 초안만 만든 업체
   assert.ok(!('conditions' in bodyOf(sent, [1], values)))
 })
 

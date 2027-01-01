@@ -13,7 +13,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 409, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, BUYER_HOLD: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422 }
+const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, BUYER_HOLD: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -105,6 +105,9 @@ const openLine = (id: string) => {
   chats.set(id, log)
   return log
 }
+
+// 화면을 새로 고치거나 닫아 끊긴 요청만 넘김. 다른 오류는 그대로 서버를 멈춤
+process.on('unhandledRejection', (e) => { if ((e as { code?: string }).code !== 'ECONNRESET') throw e })
 
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
@@ -488,7 +491,13 @@ createServer(async (req, res) => {
     if (!vendorIds.length) return fail('NO_TARGET_SELECTED', '견적요청 대상 업체가 없습니다.')
     if (vendorIds.some((id) => !targets.get(n)?.has(id)) || conditions?.deliveryPlace?.includes('거절')) return fail('VENDOR_NOT_ELIGIBLE', '선택한 업체가 아닙니다.')
     if (conditions && n === 1002) return fail('RFQ_ALREADY_SENT', '이미 보낸 견적요청의 구매 조건은 바꿀 수 없습니다.')
-    Object.assign(rfq, { key, taskRunId: randomUUID(), readyAt: clock(n) + 3000, ids: vendorIds, replyDeadline, ...(conditions && { conditions }), stopped: conditions?.deliveryPlace?.includes('중단') })
+    rfq.key = key
+    rfq.taskRunId = randomUUID()
+    rfq.readyAt = clock(n) + 3000
+    rfq.ids = vendorIds
+    rfq.replyDeadline = replyDeadline
+    if (conditions) rfq.conditions = conditions
+    rfq.stopped = conditions?.deliveryPlace?.includes('중단')
     console.log(`견적요청 접수 ${n}`)
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }

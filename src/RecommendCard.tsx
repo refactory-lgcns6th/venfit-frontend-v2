@@ -64,11 +64,12 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
       ({ runs, selectedVendorIds }) => {
+        const stale = edits.current !== before // 읽는 사이 저장한 것이 있음
         setRun((now) => {
           const next = shownOf(runs, now ?? seen.get(lineId))
-          return next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next
+          return stale && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next // 그 밖에는 서버가 확인을 되돌린 것도 따름
         })
-        if (edits.current === before) setSelected(selectedVendorIds)
+        if (!stale) setSelected(selectedVendorIds)
         setFailed(false)
         setHidden(undefined)
       },
@@ -139,7 +140,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const choose = (v: Target, on: boolean) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
     const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `${path}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
     setSelected(selectedVendorIds)
-    if (on && !selectedVendorIds.includes(v.vendorId)) setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`]) // 선택 목록에는 초안을 만들기 전인 업체만 옴
+    if (on && !selectedVendorIds.includes(v.vendorId)) { // 선택 목록에는 초안을 만들기 전인 업체만 옴
+      setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`])
+      setTries((n) => n + 1) // 그 업체의 상태를 표에 보임
+    }
   })
 
   // U-141
@@ -204,7 +208,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
     pickable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
-    drafting.length > 0 && (!stuck || (held && stuck.paused)) && (held ? `보류 중이에요. 재개하면 ${drafting.length}곳의 견적요청 메일 초안을 만들어요.` : `${drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.`),
+    drafting.length > 0 && !closed && (!stuck || (held && stuck.paused)) && (held ? `보류 중이에요. 재개하면 ${drafting.length}곳의 견적요청 메일 초안을 만들어요.` : `${drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.`),
     rfq === undefined && !rfqFailed && pickable && chosen.length > 0 && '견적요청 상태를 불러오고 있어요.',
     !!waiting && `${waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.`,
     unseen && '만든 초안이 아직 표에 나오지 않았어요.',
@@ -214,9 +218,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     ...stuck && !(held && stuck.paused) ? [stuck.text] : [],
     ...rfqFailed ? [`견적요청 상태를 불러오지 못했어요.${pickable && chosen.length ? ' 확인한 뒤에 초안을 만들 수 있어요.' : ''}`] : [],
   ]
-  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || run?.next?.stopped === false || stuck?.recheck || unseen
+  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || (!closed && run?.next?.stopped === false) || stuck?.recheck || unseen
   const excluded = run && excludedOf(run)
-  const next = run?.next && (run.next.stopped ? `${WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by][held ? 'held' : 'running']} 지금 추천 결과는 그대로 있어요.`)
+  const next = run?.next && !(closed && !run.next.stopped) && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by][held ? 'held' : 'running']} 지금 추천 결과는 그대로 있어요.`)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && `대체 모델이 만든 결과예요. ${blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}`,
     excluded && `제외한 업체: ${excluded}`,
@@ -277,7 +281,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       {(pickable || again || said.length > 0 || wrong.length > 0) && (
         <div className="card-foot">
           {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
-          {form && <button type="submit" form={formId} className="btn btn-pri" disabled={reading || !!pending.length}>{chosen.length}곳 견적요청 초안 만들기</button>}
+          {form && <button type="submit" form={formId} className="btn btn-pri" disabled={!!pending.length} aria-disabled={reading /* 저절로 다시 읽어도 초점을 잃지 않게 잠그지 않음. 보내기는 폼이 막음 */}>{chosen.length}곳 견적요청 초안 만들기</button>}
           {again && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
           <div role="status">
             {said.map((text) => <p className="note" key={text}>{text}</p>)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
 import { ChatList } from './ChatList'
@@ -7,6 +7,7 @@ import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
 import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
+import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
 const openChat = () => {
@@ -20,6 +21,7 @@ export function App() {
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
   const [logoutError, setLogoutError] = useState('')
+  const leaving = useRef(false)
 
   const load = useCallback(() => {
     setSession({ at: 'loading' })
@@ -37,7 +39,8 @@ export function App() {
     if (path !== location.pathname) history.pushState(null, '', path)
     setChat((c) => ({ id, opened: c.opened + 1 }))
   }
-  const onCreated = (id: string) => {
+  const onCreated = (empNo: string, id: string) => {
+    moveUnsent(empNo, id)
     history.pushState(null, '', `/chat/${encodeURIComponent(id)}`)
     setChat((c) => ({ ...c, id }))
     setCreatedId(id)
@@ -45,14 +48,24 @@ export function App() {
 
   const logout = () => {
     setLogoutError('')
+    leaving.current = true
+    const done = (next: Session) => {
+      clearUnsent() // 쓰던 글을 다음 사람이 볼 수 없게 함
+      setSession(next)
+    }
     api('POST', '/auth/logout').then(
-      () => setSession({ at: 'login' }),
+      () => done({ at: 'login' }),
       (error: ApiError) => {
         const next = afterLogoutError(error)
-        if (next) setSession(next)
-        else setLogoutError(error.message)
+        if (next) return done(next)
+        leaving.current = false
+        setLogoutError(error.message)
       },
     )
+  }
+  const signedOut = () => {
+    restoreSending()
+    setSession((s) => s.at === 'in' ? { at: 'login', ended: !leaving.current } : s) // 로그아웃한 뒤 늦게 온 응답은 무시함
   }
 
   switch (session.at) {
@@ -63,7 +76,6 @@ export function App() {
     case 'no-role': return <Notice title="아직 쓸 수 있는 역할이 없어요" body="벤핏 관리자에게 역할을 요청해 주세요." action="로그아웃" onAction={logout} error={logoutError} />
     case 'in': {
       const { me } = session
-      const signedOut = () => setSession({ at: 'login', ended: true })
       // shortcut: 두 역할을 다 가진 사람은 구매 담당으로 시작함. 역할을 고르는 화면이 정해지면 바꿈
       const channel: Channel | undefined = me.roles.includes('BUYER') ? 'BUYER' : me.roles.includes('REQUESTER') ? 'REQUESTER' : undefined
       return (
@@ -76,7 +88,7 @@ export function App() {
           error={logoutError}
         >
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={onCreated} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

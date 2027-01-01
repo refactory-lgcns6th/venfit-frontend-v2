@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { apiPage, type ApiError } from './api'
-import { isDone, linkOf, merge, prOf, titleOf, whenOf, type ConversationSummary } from './conversations'
+import { isDone, linkOf, merge, newRow, noteOf, paramsOf, prOf, refreshed, titleOf, whenOf, type ConversationSummary, type Query } from './conversations'
 
 // 품목명은 포함, 나머지는 정확히 일치. 서버가 조건을 모두 충족하는 것만 찾아 한 번에 하나만 씀
 const FIELDS = { itemName: '품목명', itemCode: '품목코드', prNo: 'PR 번호' }
-type Query = { field: keyof typeof FIELDS; text: string } | null
 
 type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
-  turns: number // 답변이 끝날 때마다 늘어남
+  turns: number // 답변이 끝나거나 끊길 때마다 늘어남
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
 }
@@ -40,10 +39,8 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     if (!more) { loaded.current = false; setList(q ? [] : created.current); setCursor(null); setPartial(false) }
     setQuery(q)
     setPhase('loading')
-    const params = new URLSearchParams(q ? { [q.field]: q.text } : {})
-    if (more && cursor) params.set('cursor', cursor)
     try {
-      const page = await apiPage<ConversationSummary>(`/chat/sessions?${params}`, { signal })
+      const page = await apiPage<ConversationSummary>(`/chat/sessions?${paramsOf(q, more ? cursor : null)}`, { signal })
       loaded.current = true
       seen(page.items)
       const kept = q ? [] : created.current
@@ -61,14 +58,14 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     }
   }
 
-  // 답변이 끝나면 첫 쪽만 조용히 다시 받음. 실패해도 보던 목록은 그대로 둠. 찾는 중에는 보이는 행의 내용만 바꿈
+  // 답변이 끝나면 첫 쪽만 조용히 다시 받음. 실패해도 보던 목록은 그대로 둠
   const refresh = async () => {
     if (!loaded.current && !query) return load(null)
     const { signal } = running.current!
     try {
       const page = await apiPage<ConversationSummary>('/chat/sessions?', { signal })
       seen(page.items)
-      setList((old) => query ? old.map((c) => page.items.find((i) => i.conversationId === c.conversationId) ?? c) : merge(page.items, old))
+      setList((old) => refreshed(page.items, old, !!query))
       if (!query) setPartial((p) => p || page.partial)
     } catch (e) {
       if (!signal.aborted && (e as ApiError).code === 'AUTH_REQUIRED') onSignedOut()
@@ -84,7 +81,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
   }, [turns])
   useEffect(() => {
     if (!createdId) return
-    const row: ConversationSummary = { conversationId: createdId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, temporary: true }
+    const row = newRow(createdId)
     created.current = merge([row], created.current)
     if (!query) setList((old) => merge([row], old))
   }, [createdId])
@@ -100,6 +97,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
     onOpen(id)
   }
 
+  const note = noteOf({ phase, count: list.length, partial, searching: !!query, error })
   const unsure = partial && phase === 'idle'
   const groups = [{ label: '진행 중', rows: list.filter((c) => !isDone(c)) }, { label: '끝남', rows: list.filter(isDone) }]
   return (
@@ -129,10 +127,7 @@ export function ChatList({ currentId, createdId, turns, onOpen, onSignedOut }: P
           </section>
         ))}
         <div role="status">
-          {phase === 'loading' && !list.length && <p className="side-note">불러오는 중이에요.</p>}
-          {phase === 'idle' && !list.length && !partial && <p className="side-note">{query ? '찾은 대화가 없어요.' : '아직 대화가 없어요.'}</p>}
-          {unsure && <p className="side-note">일부 대화를 불러오지 못했어요.</p>}
-          {phase === 'failed' && <p className="side-note">{error}</p>}
+          {note && <p className="side-note">{note}</p>}
         </div>
         {(unsure || phase === 'failed') && <button type="button" className="side-btn" onClick={() => { box.current!.focus(); void load(query) }}>다시 불러오기</button>}
         {cursor && phase !== 'failed' && <button type="button" className="side-btn" aria-disabled={phase === 'loading'} onClick={() => { if (phase !== 'loading') void load(query, true) }}>더 보기</button>}

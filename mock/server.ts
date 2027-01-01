@@ -92,7 +92,7 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && !id) {
       const conversationId = randomUUID()
       chats.set(conversationId, [])
-      summaries.set(conversationId, { conversationId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false })
+      summaries.set(conversationId, { conversationId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: (me.roles as string[]).includes('BUYER') ? 'UNVERIFIED' : 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false })
       const { channel } = await readJson(req) as { channel: string }
       return json(200, { data: { conversationId, channel, expiresAt: new Date(Date.now() + 90 * 86400_000).toISOString() } })
     }

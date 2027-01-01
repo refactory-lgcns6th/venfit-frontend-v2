@@ -28,12 +28,29 @@ export function whenOf(iso: string, now = new Date()) {
     : at.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', ...(day(at).slice(0, 4) !== day(now).slice(0, 4) && { year: 'numeric' }) })
 }
 
-// 최근 순으로 둠. 늦게 온 응답이 더 새로운 행을 되돌리지 않게 하고, 임시 행은 항상 서버 행으로 바꿈
+export type Query = { field: 'itemName' | 'itemCode' | 'prNo'; text: string } | null
+export const paramsOf = (query: Query, cursor?: string | null) => new URLSearchParams({ ...(query && { [query.field]: query.text }), ...(cursor && { cursor }) })
+
+// 목록 아래 안내. 일부만 받았으면 비어 있어도 없다고 하지 않음
+export const noteOf = ({ phase, count, partial, searching, error }: { phase: 'loading' | 'idle' | 'failed'; count: number; partial: boolean; searching: boolean; error: string }) =>
+  phase === 'failed' ? error
+    : phase === 'loading' ? (count ? undefined : '불러오는 중이에요.')
+      : partial ? '일부 대화를 불러오지 못했어요.'
+        : count ? undefined
+          : searching ? '찾은 대화가 없어요.' : '아직 대화가 없어요.'
+
+export const newRow = (conversationId: string, now = new Date()): ConversationSummary => ({ conversationId, lastActiveAt: now.toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, temporary: true })
+
+// 답변이 끝난 뒤 첫 쪽을 다시 받았을 때. 찾는 중에는 보이는 행의 내용만 바꿈
+export const refreshed = (fresh: ConversationSummary[], old: ConversationSummary[], searching: boolean) =>
+  searching ? old.map((c) => fresh.find((f) => f.conversationId === c.conversationId) ?? c) : merge(fresh, old)
+
+// 최근 순으로 둠. 임시 행은 컴퓨터 시계가 늦어도 맨 위에 둠. 늦게 온 응답이 더 새로운 행을 되돌리지 않게 하고, 임시 행은 항상 서버 행으로 바꿈
 export function merge(fresh: ConversationSummary[], old: ConversationSummary[]) {
   const rows = new Map(old.map((c) => [c.conversationId, c]))
   for (const c of fresh) {
     const had = rows.get(c.conversationId)
     if (!had || had.temporary || had.lastActiveAt <= c.lastActiveAt) rows.set(c.conversationId, c)
   }
-  return [...rows.values()].sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+  return [...rows.values()].sort((a, b) => Number(!!b.temporary) - Number(!!a.temporary) || b.lastActiveAt.localeCompare(a.lastActiveAt))
 }

@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
+import { afterLoadError, afterSendError } from './failure'
 import { Home, today } from './Home'
+import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['글라스 리프트 핀 20개 필요해요', '내 요청 진행 상황 알려 줘', '지난번이랑 같은 품목 또 필요해요'],
@@ -44,27 +46,25 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     setPhase('loading')
     try {
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
+      dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
       setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
       setPhase(c.isReadOnly ? 'closed' : 'idle')
       if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
       else if (c.messages.at(-1)?.role === 'USER') setFailure({ text: '아직 답변이 없어요. 만드는 중일 수 있으니 잠시 뒤 다시 불러와 주세요.', calm: true, action: { label: '다시 불러오기', run: load } })
-    } catch (e) {
+    } catch (error) {
       if (signal.aborted) return
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setPhase('closed')
-      if (code === 'NOT_FOUND') setFailure({ text: '대화를 찾을 수 없어요. 새 대화를 시작해 주세요.' })
-      else if (code === 'RETENTION_EXPIRED') setFailure({ text: '보존 기간이 지나 대화 내용을 볼 수 없어요. 새 대화를 시작해 주세요.' })
-      else {
-        setPhase('failed')
-        setFailure({ text: message, action: { label: '다시 불러오기', run: load } })
-      }
+      const e = error as ApiError
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const { phase, text, again } = afterLoadError(e)
+      setPhase(phase)
+      setFailure({ text, action: again && { label: '다시 불러오기', run: load } })
     }
   }
 
   const send = async (text: string, clientMessageId: string) => {
     const signal = start()
     setPhase('working')
+    holdSending(me.empNo, id.current, text)
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
@@ -73,8 +73,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
         const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
         id.current = created.conversationId
         onCreated(created.conversationId)
+        holdSending(me.empNo, id.current, text)
       }
-      for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal)) {
+      for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal, dropSending)) {
         sent = true
         if (type === 'message.delta') {
           setLines((all) => {
@@ -88,20 +89,21 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       }
       if (!completed) throw new ApiError('CUT', '')
       setPhase('idle')
-      onTurnEnd()
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
       setPhase('idle')
-      if (signal.aborted) return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, action: id.current ? reload : undefined })
-      if (sent || !(e instanceof ApiError)) return setFailure({ text: '답변이 끝나기 전에 연결이 끊겼어요.', action: reload })
-      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      if (['SESSION_READ_ONLY', 'RETENTION_EXPIRED'].includes(e.code)) setPhase('closed')
-      const retry = ['NETWORK', 'UNKNOWN', 'CUT'].includes(e.code) || e.code.endsWith('_UNAVAILABLE')
-      setFailure({
-        text: e.code === 'CUT' ? '답변을 받지 못했어요.' : e.message,
-        action: retry ? { label: '다시 보내기', run: () => void send(text, clientMessageId) } : undefined,
-      })
+      if (signal.aborted) {
+        dropSending()
+        return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, action: id.current ? reload : undefined })
+      }
+      const refused = sent || !(e instanceof ApiError) ? undefined : e
+      if (refused?.code === 'AUTH_REQUIRED') return onSignedOut()
+      const { phase, text: why, again } = afterSendError(refused)
+      setPhase(phase)
+      setFailure({ text: why, action: again && (again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }) })
+    } finally {
+      onTurnEnd() // 끊기거나 다른 대화로 옮겨도 서버에는 글이 남음
     }
   }
 
@@ -119,7 +121,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
 
   useEffect(() => {
     if (id.current) void load()
-    return () => running.current?.abort()
+    return () => {
+      running.current?.abort()
+      dropSendingSoon()
+    }
     // 다른 대화로 옮기면 App이 key를 바꿔 새로 그림
   }, [])
 
@@ -167,7 +172,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
               <span className="ai-mark" aria-hidden="true" />
-              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={failure.action.run}>{failure.action.label}</button>}</div>
+              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={(e) => { failure.action!.run(); e.currentTarget.closest('main')!.querySelector('textarea')!.focus() }}>{failure.action.label}</button>}</div>
             </div>
           )}
         </div>
@@ -176,7 +181,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       {phase !== 'closed' && (
         <div className="dock">
           <div className="dock-in">
-            <Composer suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} />
+            <Composer initial={unsentOf(me.empNo, conversationId)} onType={(text) => keepUnsent(me.empNo, id.current, text)} suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} />
             {!(fresh && channel === 'BUYER') && <p className="dock-note">{PROMISE[channel]}</p>}
           </div>
         </div>

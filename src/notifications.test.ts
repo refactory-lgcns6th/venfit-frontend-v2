@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cursorAfter, isMany, lineOf, merge, noteOf, ownOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
+import { cursorAfter, isMany, lineOf, merge, noteOf, ownOf, resultOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -61,4 +61,17 @@ test('알림 없음, 일부 실패, 전체 실패를 나눠 안내함', () => {
   for (const count of [0, 3]) assert.equal(noteOf('idle', count, ''), '일부 알림을 불러오지 못했어요.')
   assert.equal(noteOf('failed', 3, ''), '알림을 불러오지 못했어요.')
   assert.equal(noteOf('idle', 3, null), undefined)
+})
+
+test('찾은 대화가 하나로 정해질 때만 열고, 아니면 이유를 나눠 안내함', () => {
+  const page = (ids: string[], partial = false) => ({ items: ids.map((conversationId) => ({ conversationId })), partial })
+  const read = (id: string) => ({ status: 'fulfilled' as const, value: { currentStatus: [{ purchaseRequestLineId: id }] } })
+  const note = (...args: Parameters<typeof resultOf>) => { const r = resultOf(...args); return 'note' in r ? r.note : `열림 ${r.open}` }
+  assert.deepEqual(resultOf('PR-1', 'l1', page(['a'])), { open: 'a' })
+  assert.deepEqual(resultOf('PR-1', 'l2', page(['a', 'b']), [read('l1'), read('l2')]), { open: 'b' })
+  assert.match(note('PR-1'), /품목이 여러 개/)
+  assert.match(note('PR-1', undefined, page(['a', 'b'])), /대화가 여러 개/)
+  assert.match(note('PR-1', 'l9', page(['a', 'b']), [read('l1'), read('l2')]), /대화가 여러 개/)
+  assert.match(note('PR-1', 'l1', page([])), /찾지 못했어요/)
+  for (const ids of [[], ['a'], ['a', 'b']]) assert.match(note('PR-1', 'l1', page(ids, true)), /일부 불러오지 못했어요/)
 })

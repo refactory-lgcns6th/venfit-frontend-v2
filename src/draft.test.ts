@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, saveLine, specsOf, specValueOf, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, relink, saveLine, specsOf, specValueOf, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -136,4 +136,12 @@ test('보낸 값과 비교하면 이미 저장된 것과 그사이 바뀐 것을
   assert.deepEqual(editOf(line, sent), { body: {} }) // 저장됐는데 응답만 못 받음
   assert.deepEqual(editOf({ ...line, needsReconfirm: ['requestedQty'] }, sent), { body: sent }) // 아직 확인되지 않음
   assert.deepEqual(editOf({ ...line, requestedQty: '200.000' }, sent), { body: sent }) // 다른 창에서 수량을 바꿈
+})
+
+test('다시 불러와도 이 화면에서 본 초안이 남음', () => {
+  const message = (chatMessageId: string, role: string) => ({ chatMessageId, role, content: chatMessageId }) as Parameters<typeof relink>[0][number]
+  const at = (...all: Parameters<typeof relink>[0]) => relink(all, ['d1', 'd2']).map((l) => [l.id, l.from, l.drafts])
+  assert.deepEqual(at(message('a', 'USER'), message('b', 'ASSISTANT'), message('c', 'USER')), [['a', 'user', undefined], ['b', 'venfit', ['d1', 'd2']], ['c', 'user', undefined]])
+  assert.deepEqual(at(message('a', 'USER')), [['a', 'user', undefined], ['drafts', 'venfit', ['d1', 'd2']]])
+  assert.equal(relink([message('a', 'USER')], []).length, 1)
 })

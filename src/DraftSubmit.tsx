@@ -17,6 +17,8 @@ type Props = {
   onSignedOut: () => void
 }
 
+const keys = new Map<string, string>() // 같은 버전을 다시 누르면 같은 요청이라 한 번만 등록됨. 카드가 새로 그려져도 남게 화면 밖에 둠
+
 // 요청자가 여기서 누를 때만 ERP에 등록되거나 초안이 취소됨
 export function DraftSubmit({ draft, outdated, locked, editing, result, onResult, onReload, onSaving, onStatus, onSignedOut }: Props) {
   const { purchaseRequestId, versionNo } = draft
@@ -24,10 +26,10 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
   const [status, setStatus] = useState<{ text: string; error?: boolean; lacking?: string[] } | null>(null)
   const ask = useRef<HTMLDialogElement>(null) // 취소할지 묻는 창
   const id = useId()
-  const keys = useRef(new Map<number, string>()) // 같은 버전을 다시 누르면 같은 요청이라 한 번만 등록됨
-  const keyFor = (version: number) => {
-    if (!keys.current.has(version)) keys.current.set(version, crypto.randomUUID())
-    return keys.current.get(version)!
+  const about = `${purchaseRequestId} ${versionNo}`
+  const keyOf = () => {
+    if (!keys.has(about)) keys.set(about, crypto.randomUUID())
+    return keys.get(about)!
   }
   const { known, state, refused, waiting, unknown, fix, open, canSubmit, changed } = standingOf(draft, outdated, result, pressed)
   const { box, live } = useResult((status?.error && status) || known)
@@ -37,7 +39,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
     setPressed((before) => what === 'check' ? before ?? versionNo : versionNo)
     setStatus({ text: { submit: 'ERP에 등록하고 있어요.', check: '등록 결과를 확인하고 있어요.', cancel: '초안을 취소하고 있어요.' }[what] })
     try {
-      const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyFor(versionNo))
+      const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyOf())
         : what === 'cancel' ? await cancelDraft(purchaseRequestId) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
       if (what === 'cancel' && failed && !now) {
         if (failed.code === 'DRAFT_NOT_EDITABLE') await onReload(closedFrom(draft))
@@ -57,7 +59,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
       if (now && !earlier) {
         onResult({ ...now, versionNo: seen, failed: seen === versionNo || failed?.code === 'ERP_FORBIDDEN' ? failed : undefined, cancelling: what === 'cancel' || (what === 'check' && result?.cancelling) })
         setStatus((next ?? draft).status === 'REGISTERED' && now.status !== 'REGISTERED' ? { text: '구매요청 번호를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.', error: true } : null)
-        if (now.status === 'CORRECTION_WAIT') keys.current.clear() // 등록되지 않은 것이 확인돼 새 요청으로 보냄
+        if (now.status === 'CORRECTION_WAIT') keys.delete(about) // 등록되지 않은 것이 확인돼 새 요청으로 보냄
       } else {
         if (!now) {
           onResult(undefined)

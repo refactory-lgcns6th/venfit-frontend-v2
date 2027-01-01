@@ -4,13 +4,13 @@ import { Composer } from './Composer'
 import type { ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
-import { packKey, packShown, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
+import { packKey, packShown, relink, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
 import { afterLoadError, afterSendError } from './failure'
 import { BuyerHome, RequesterHome } from './FirstScreen'
 import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
-import { EDITABLE, FINAL, statusNow } from './submit'
+import { EDITABLE, FINAL, statusNow, type Result } from './submit'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
@@ -52,6 +52,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [packs, setPacks] = useState<Record<string, Partial<Pack> | undefined>>({}) // 적던 포장당 수량. 손댄 칸만 담음
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
+  const [results, setResults] = useState<Record<string, Result | undefined>>({}) // 등록하거나 취소한 결과. 다시 불러와 카드가 새로 그려져도 남게 여기 둠
   const [saving, setSaving] = useState(false)
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
@@ -130,9 +131,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     try {
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
-      const answered = c.messages.findLast((m) => m.role === 'ASSISTANT')
-      // 대화에는 초안 번호가 없어, 이 화면에서 본 초안만 마지막 답변에 다시 이음
-      setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content, drafts: m === answered && lastDraft.current ? [lastDraft.current] : undefined })))
+      const known = [...versions.current.keys()]
+      setLines(relink(c.messages, known))
+      for (const d of known) void showDraft(d)
       setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
       setReads((n) => n + 1)
       setPhase(c.isReadOnly ? 'closed' : 'idle')
@@ -273,6 +274,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const draftCard = (d: string) => (
     <DraftCard
       key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked}
+      result={results[d]} onResult={(r) => setResults((all) => ({ ...all, [d]: r }))}
       edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))}
       packOf={(line) => packShown(line, packs[packKey(line)], lastChoice.get(line.purchaseRequestLineId)?.items)}
       onPack={(line, p) => setPacks((all) => ({ ...all, [packKey(line)]: p && { ...all[packKey(line)], ...p } }))}

@@ -11,6 +11,8 @@ type Props = {
   failed?: string // 최신 내용을 불러오지 못한 오류 코드
   hidden: boolean // 볼 수 없게 된 뒤로 다시 읽지 못함
   locked: boolean // 답변을 받는 중이거나 저장하는 중
+  result?: Result // 등록하거나 취소한 결과
+  onResult: (result?: Result) => void
   edit?: DraftEdit
   onEdit: (edit?: DraftEdit) => void
   packOf: (line: Draft['lines'][number]) => Pack
@@ -23,12 +25,11 @@ type Props = {
 }
 
 // 대화로 정리한 구매요청 초안(U-010)
-export function DraftCard({ draft, failed: code, hidden, locked, edit, onEdit, packOf, onPack, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
+export function DraftCard({ draft, failed: code, hidden, locked, result, onResult, edit, onEdit, packOf, onPack, onReload, onSaved, onSaving, onStatus, onSignedOut }: Props) {
   const box = useRef<HTMLElement>(null)
   const failed = !!code
   const gone = code ? goneOf({ code }, '구매요청 초안을') : undefined
   const none = !draft || hidden
-  const [result, setResult] = useState<Result>() // 등록하거나 취소한 결과
   const [removed, setRemoved] = useState('')
   const open = !!draft && standingOf(draft, failed, result).open
   const editing = (open || failed) && draft?.lines.some((l) => l.purchaseRequestLineId === edit?.lineId) ? edit : undefined
@@ -49,7 +50,7 @@ export function DraftCard({ draft, failed: code, hidden, locked, edit, onEdit, p
           {draft.lines.map((l) => <DraftItem key={l.purchaseRequestLineId} draft={draft} line={l} open={open} outdated={failed} locked={locked} editing={editing} onEdit={(e) => { setRemoved(''); onEdit(e) }} pack={packOf(l)} onPack={(p) => onPack(l, p)} onReload={onReload} onSaved={onSaved} onRemoved={(text) => { setRemoved(text); box.current!.focus() }} onSaving={onSaving} onSignedOut={onSignedOut} />)}
         </ul>
         <div className="card-body" role="status">{removed && <p className="note">{removed}</p>}</div>
-        <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={setResult} onReload={onReload} onSaving={onSaving} onStatus={onStatus} onSignedOut={onSignedOut} />
+        <DraftSubmit draft={draft} outdated={failed} locked={locked} editing={!!editing} result={result} onResult={onResult} onReload={onReload} onSaving={onSaving} onStatus={onStatus} onSignedOut={onSignedOut} />
       </div>}
     </Card>
   )

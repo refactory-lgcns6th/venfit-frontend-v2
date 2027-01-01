@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, goneOf, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, apiPart, goneOf, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -20,6 +20,18 @@ test('쓰기 요청에만 CSRF 헤더를 붙임', async () => {
   const g = reply(200, '{"data":1}')
   await api('GET', '/me')
   assert.equal('X-XSRF-TOKEN' in (g.mock.calls[0].arguments as unknown as [string, RequestInit])[1].headers!, false)
+})
+
+test('고칠 때 보던 버전을 If-Match로 보냄', async () => {
+  cookie('')
+  const f = reply(200, '{"data":1}')
+  await api('PATCH', '/x', { body: {}, ifMatch: 3 })
+  assert.equal((f.mock.calls[0].arguments as unknown as [string, RequestInit])[1].headers!['If-Match' as never], '3')
+})
+
+test('오류의 자세한 내용을 함께 전함', async () => {
+  reply(422, '{"error":{"code":"MISSING_REQUIRED","message":"","details":["a"]}}')
+  await assert.rejects(api('GET', '/x'), { details: ['a'] })
 })
 
 test('명세 형식 오류는 코드와 문구를 그대로 전함', async () => {
@@ -48,6 +60,14 @@ test('목록은 다음 쪽 자리와 일부 실패를 함께 받고, 없으면 �
   mock.restoreAll()
   reply(200, '{"data":[]}')
   assert.deepEqual(await apiPage('/chat/sessions'), { items: [], nextCursor: null, partial: false })
+})
+
+test('일부 실패와 함께 불러오지 못한 곳을 받음', async () => {
+  reply(200, '{"data":1,"meta":{"partial":true,"failedSources":["APPROVAL_PENDING"]}}')
+  assert.deepEqual(await apiPart('/briefing'), { data: 1, partial: true, failed: ['APPROVAL_PENDING'] })
+  mock.restoreAll()
+  reply(200, '{"data":1}')
+  assert.deepEqual(await apiPart('/briefing'), { data: 1, partial: false, failed: [] })
 })
 
 test('돌아올 주소를 인코딩함', () => {

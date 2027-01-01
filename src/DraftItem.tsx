@@ -138,7 +138,7 @@ export function DraftItem({ draft, line, open, outdated, locked, editing, onEdit
         <b>{name}</b>
         <dl className="kv">
           {rowsOf(line).map(({ label, value, check }) => (
-            <div key={label}><dt>{label}</dt><dd>{value}{check && <span className="v warn">확인 필요</span>}</dd></div>
+            <div key={label}><dt>{label}</dt><dd>{value && <span>{value}</span>}{check && <span className="v warn">확인 필요</span>}</dd></div>
           ))}
         </dl>
         {['QTY_HOLD', 'ITEM_UNREGISTERED'].includes(line.lineStatus) && <p className="note">{resultOf(line)}</p>}

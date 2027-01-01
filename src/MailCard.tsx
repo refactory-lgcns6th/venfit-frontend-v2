@@ -236,7 +236,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
   )
   return (
     <Card title={editing ? `${name} · 메일 고치기` : title} meta={notice && !notice.empty && (editing ? `v${mail!.versionNo} · 저장 전` : notice.status)} box={box} linked={opened}
-      end={mail?.payloadHash && (opened ? <span className="muted">오른쪽에 전문</span> : <button type="button" className="link" aria-label={`${title} 전문 보기`} onClick={(e) => onOpen(e.currentTarget)}>전문 보기</button>)}>
+      end={mail?.payloadHash && <button type="button" className="link" aria-pressed={opened} aria-label={`${title} 전문 보기`} onClick={(e) => onOpen(e.currentTarget)}>{opened ? '오른쪽에 전문' : '전문 보기'}</button>}>
       {editing ? (
         <form className="act" aria-label={`${name} 메일 고치기`} onSubmit={(e) => { e.preventDefault(); if (!locked) void save(mail!.payloadHash!, editing) }}>
           <div className="card-body stack">

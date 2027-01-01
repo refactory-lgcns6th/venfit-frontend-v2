@@ -30,7 +30,7 @@ test('보내기 전에만 고칠 수 있음', () => {
 test('응답을 못 받아도 저장된 판과 같으면 저장된 것으로 봄', () => {
   const edit = { ...editOf(mail({})), subject: '새 제목' }
   assert.equal(isSaved(mail({ subject: '새 제목', payloadHash: 'h2' }), edit), true)
-  assert.equal(isSaved(mail({ subject: '남이 고친 제목', payloadHash: 'h2' }), edit), false)
+  for (const other of [{ subject: '남이 고친 제목' }, { subject: '새 제목', to: ['other@example.com'] }, { subject: '새 제목', body: '남이 고친 본문' }]) assert.equal(isSaved(mail({ ...other, payloadHash: 'h2' }), edit), false, JSON.stringify(other))
   assert.equal(isSaved(mail({}), editOf(mail({}))), false) // 고치기만 누르고 아직 바꾸지 않음
   assert.equal(editOf(mail({ to: [] })).to, '')
 })
@@ -69,8 +69,8 @@ test('ERP 승인 전이면 다시 승인하라고 하고 종결됐으면 하지 
   assert.doesNotMatch(refused(['CLOSED']), /다시 승인/)
 })
 
-test('보냈는지 모르거나 요청 키가 충돌하면 다음 승인도 같은 키로 보냄', () => {
-  assert.deepEqual(['NETWORK', 'UNKNOWN', 'IDEMPOTENCY_CONFLICT', 'ERP_NOT_READY', 'VERSION_MISMATCH'].map((code) => renewable({ code })), [false, false, false, true, true])
+test('보냈는지 모르거나 장애이거나 요청 키가 충돌하면 다음 승인도 같은 키로 보냄', () => {
+  assert.deepEqual(['NETWORK', 'UNKNOWN', 'IDEMPOTENCY_CONFLICT', 'MAIL_UNAVAILABLE', 'POLICY_UNAVAILABLE', 'ERP_UNAVAILABLE', 'ERP_NOT_READY', 'VERSION_MISMATCH'].map((code) => renewable({ code })), [false, false, false, false, false, false, true, true])
 })
 
 test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않음', () => {

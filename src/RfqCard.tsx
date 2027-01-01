@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Card } from './Card'
 import { MailCard } from './MailCard'
 import type { underway } from './rfq'
@@ -27,6 +27,8 @@ export function RfqCard({ empNo, vendors, changes, readOnly, closed, panel, onPa
     opener.current = by
     onPanel(keyOf(draftId))
   }
+  const lost = panel?.startsWith('mail-') && !vendors.some((v) => v.draftId && keyOf(v.draftId) === panel)
+  useEffect(() => { if (lost) onPanel() }, [lost]) // 업체가 가려졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
   if (!vendors.length) return null
   return (
     <>

@@ -74,8 +74,8 @@ export function keyFor(keys: Map<string, string>, about: string) {
   return keys.get(about)!
 }
 export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
-// 나가지 않은 것이 확실해 다음 승인을 새 요청으로 보내도 됨. 키가 충돌하면 앞 요청의 결과를 모르므로 키를 바꾸지 않음
-export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && e.code !== 'IDEMPOTENCY_CONFLICT'
+// 나가지 않은 것이 확실해 다음 승인을 새 요청으로 보내도 됨. 키가 충돌하거나 장애(503)면 앞 요청의 결과를 모르므로 키를 바꾸지 않음
+export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && e.code !== 'IDEMPOTENCY_CONFLICT' && !e.code.endsWith('_UNAVAILABLE')
 export const isEnded = ({ code, details }: Pick<ApiError, 'code' | 'details'>) => code === 'ERP_NOT_READY' && details.includes('CLOSED')
 export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => unsure(e) ? '승인이 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.'
   : isEnded(e) ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'

@@ -58,7 +58,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
   }, [path, locked, tries])
 
   useEffect(() => {
-    if (!selected) return
+    if (!selected || document.activeElement !== document.body) return // 선정을 기다리는 동안 입력창을 쓰고 있음
     onStay()
     box.current!.focus() // 선정하면 이 카드가 새로 나옴
   }, [])

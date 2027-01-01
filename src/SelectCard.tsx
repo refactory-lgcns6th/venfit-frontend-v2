@@ -61,8 +61,10 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
   }, [lineId, reviewPath, tries])
 
   const again = () => {
-    onStay()
-    box.current?.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    if (box.current?.contains(document.activeElement)) { // 기다리는 동안 입력창을 쓰고 있으면 그대로 둠
+      onStay()
+      box.current.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    }
     setTries((n) => n + 1)
   }
 

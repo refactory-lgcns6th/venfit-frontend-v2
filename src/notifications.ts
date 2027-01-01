@@ -44,6 +44,13 @@ export function merge(fresh: Notification[], old: Notification[]) {
   return [...rows.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
+// 목록 아래 안내. 일부만 받았으면(gap) 비어 있어도 없다고 하지 않음
+export const noteOf = (phase: 'loading' | 'idle' | 'failed', count: number, gap: string | null) =>
+  phase === 'loading' ? '불러오는 중이에요.'
+    : phase === 'failed' ? '알림을 불러오지 못했어요.'
+      : gap !== null ? '일부 알림을 불러오지 못했어요.'
+        : count ? undefined : '아직 알림이 없어요.'
+
 // 더 보기로 이어 받을 자리. 기다리는 사이 자리가 바뀌었으면 그대로 두고,
 // 새 첫 쪽이 가진 것과 이어지지 않으면(joined) 사이가 비어 있어 거기서부터 다시 받음
 export const cursorAfter = (old: string | null, after: string, next: string | null, joined: boolean) =>

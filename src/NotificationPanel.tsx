@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
 import { whenOf, type ConversationSummary } from './conversations'
 import { IconBell } from './Icons'
-import { cursorAfter, isMany, KINDS, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications'
+import { cursorAfter, isMany, KINDS, lineOf, merge, noteOf, ownOf, searchOf, stack, titleOf, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
@@ -156,6 +156,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: {
     }
   }
 
+  const note = noteOf(phase, list.length, gap)
   const unread = list.filter((n) => !n.readAt).length
   return (
     <>
@@ -179,10 +180,7 @@ export function NotificationPanel({ onOpen, onSignedOut }: {
           ))}
         </ul>
         <div role="status">
-          {phase === 'loading' && <p>불러오는 중이에요.</p>}
-          {phase === 'idle' && !list.length && gap === null && <p>아직 알림이 없어요.</p>}
-          {phase === 'idle' && gap !== null && <p>일부 알림을 불러오지 못했어요.</p>}
-          {phase === 'failed' && <p>알림을 불러오지 못했어요.</p>}
+          {note && <p>{note}</p>}
           {open && notes.map((text) => <p key={text}>{text}</p>)}
         </div>
         {phase === 'failed' || gap !== null

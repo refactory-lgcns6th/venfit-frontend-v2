@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cursorAfter, isMany, lineOf, merge, ownOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
+import { cursorAfter, isMany, lineOf, merge, noteOf, ownOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -54,4 +54,11 @@ test('이름이 겹쳐 대화가 여러 개면 알림의 품목행과 같은 대
   assert.equal(ownOf(['a', 'b'], [failed, read('l2')], 'l2'), 'b')
   assert.equal(ownOf(['a', 'b'], [read('l2', 'l1'), read('l3')], 'l2'), undefined) // 여러 품목의 대화는 고르지 않음
   assert.equal(ownOf(['a', 'b'], [read('l2'), read('l2')], 'l2'), undefined)
+})
+
+test('알림 없음, 일부 실패, 전체 실패를 나눠 안내함', () => {
+  assert.equal(noteOf('idle', 0, null), '아직 알림이 없어요.')
+  for (const count of [0, 3]) assert.equal(noteOf('idle', count, ''), '일부 알림을 불러오지 못했어요.')
+  assert.equal(noteOf('failed', 3, ''), '알림을 불러오지 못했어요.')
+  assert.equal(noteOf('idle', 3, null), undefined)
 })

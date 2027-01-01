@@ -12,10 +12,12 @@ export function UsagePanel({ prNo, lineId, changes, onClose, onSignedOut }: Prop
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
   const top = useRef<HTMLDivElement>(null)
+  const again = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const stop = new AbortController()
     const { signal } = stop
+    if (document.activeElement === again.current) top.current!.focus({ preventScroll: true }) // 다시 조회하는 동안 버튼이 사라짐
     setState('loading')
     requestIdOf(prNo, signal).then((request) => api<Usage>('GET', `/purchase-requests/${encodeURIComponent(request)}/usage`, { signal })).then(
       (data) => {
@@ -45,7 +47,7 @@ export function UsagePanel({ prNo, lineId, changes, onClose, onSignedOut }: Prop
         {stop && <p className="err">{stop}</p>}
         {models?.length === 0 && <p className="muted">아직 AI를 쓰지 않았어요.</p>}
       </div>
-      {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" onClick={() => { top.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+      {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={() => setTries((n) => n + 1)}>다시 확인</button>}
       {searched && <dl className="kv"><dt>추가 조사</dt><dd>{searched}<small>이 품목의 업체 정보를 더 찾은 횟수</small></dd></dl>}
       {models?.map((m) => (
         <section className="panel-part" key={m.id}>

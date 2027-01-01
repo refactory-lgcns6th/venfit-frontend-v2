@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { evidenceOf, excludedOf, judgedOf, judgmentsOf, shownOf, specOf, stateOf, tradesOf, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, evidenceOf, excludedOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
-const vendor: Vendor = { vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
+const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNKNOWN', criterionKey = 'mock', isRequired = false) => ({ criterionKey, isRequired, verdict })
-const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, vendors: [vendor], ...change })
+const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
 
 test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () => {
   const none = stateOf(run({ result: 'NONE', noneReason: 'NO_CANDIDATE', vendors: [] }))!
@@ -94,4 +94,34 @@ test('입고 실적은 먼저 보여 주고, 제조 근거로 보이지 않게 �
   assert.deepEqual(items[1], { name: '리프트 핀 A', role: '제조사', specs: '재질 알루미나', note: '공개된 판매 정보 · 2025년 12월 1일 확인' })
   assert.deepEqual(items[0], { name: '입고 핀', role: undefined, specs: '길이 120mm · 코팅 아니요', note: '우리 회사 입고 실적 · 2026년 11월 기준' })
   assert.deepEqual(summaries, [{ name: '세라믹 핀', specs: '지름 5mm' }])
+})
+
+test('삭제된 것이 품목인지 구매요청인지와 시각을 알려 줌', () => {
+  const closedAt = '2026-12-29T01:20:00Z'
+  assert.match(closedOf({ closedReason: 'LINE_DELETED', closedAt })!, /이 품목이 삭제돼.* 2026년 12월 29일 오전 10:20/)
+  assert.match(closedOf({ closedReason: 'PR_DELETED', closedAt })!, /구매요청이 삭제돼/)
+  assert.equal(closedOf({}), undefined)
+})
+
+test('끝난 추천에서만 고르고, 대체 모델 결과는 재확인이 필요함', () => {
+  assert.ok(choosable(run()))
+  for (const status of ['EVALUATING', 'STOPPED', 'FAILED']) assert.equal(choosable(run({ status })), false)
+  assert.equal(choosable(run({ result: 'LOOKUP_FAILED' })), false)
+  assert.equal(needsAck(run()), false)
+  assert.ok(needsAck(run({ isFallbackModel: true })))
+  assert.equal(needsAck(run({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })), false)
+})
+
+test('표의 업체에 모두 요청했고 더 찾을 후보도 없을 때만 고를 업체가 없다고 봄', () => {
+  const two = run({ vendors: [vendor, { ...vendor, vendorId: 2 }] })
+  assert.equal(usedUp(two, []), false)
+  assert.equal(usedUp(two, [{ vendorId: 1 }]), false)
+  assert.ok(usedUp(two, [{ vendorId: 1 }, { vendorId: 2 }, { vendorId: 9 }]))
+  assert.equal(usedUp({ ...two, hasMore: true }, [{ vendorId: 1 }, { vendorId: 2 }]), false)
+})
+
+test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 확인하라고 보여 줌', () => {
+  for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.match(refusedOf({ code, message: '다시 시도해 주세요.' }), /확인하지 못했어요/)
+  assert.match(refusedOf({ code: 'RFQ_ALREADY_SENT', message: 'x' }), /이미 보낸/)
+  assert.equal(refusedOf({ code: 'ERP_UNAVAILABLE', message: '잠시 뒤 다시 시도해 주세요.' }), '잠시 뒤 다시 시도해 주세요.')
 })

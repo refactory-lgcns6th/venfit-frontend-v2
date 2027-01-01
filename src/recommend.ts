@@ -1,7 +1,8 @@
-import { dayOf, whenOf, type Spec as AskedSpec } from './format.ts'
+import { dayOf, momentOf, whenOf, type Spec as AskedSpec } from './format.ts'
 
 type Verdict = 'MET' | 'UNMET' | 'UNKNOWN'
 export type Vendor = {
+  evalCandidateId: string
   vendorId: number
   vendorName: string | null
   isExistingSupplier: boolean
@@ -35,6 +36,7 @@ export type Run = {
   exclusions: { reason: string; count: number }[]
   hasMore: boolean
   isFallbackModel: boolean
+  fallbackAckAt: string | null
   vendors: Vendor[]
   next?: { by: string; stopped: boolean } // 뒤에 시작한 평가가 있음. 아직 하는 중이거나 마치지 못함
 }
@@ -79,6 +81,28 @@ export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
+
+const DELETED: Record<string, string> = { LINE_DELETED: 'ERP에서 이 품목이 삭제돼 끝난 업무예요.', PR_DELETED: 'ERP에서 구매요청이 삭제돼 끝난 업무예요.' }
+// U-022. 끝나지 않은 품목에는 두 값이 없음
+export type Closed = { closedReason?: string; closedAt?: string }
+export const closedOf = ({ closedReason, closedAt }: Closed) =>
+  closedReason && `${DELETED[closedReason] ?? '끝난 업무예요.'}${closedAt ? ` 삭제 시각: ${momentOf(closedAt)}` : ''}`
+
+// 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음
+export const choosable = (run: Run) => run.status === 'DONE' && run.result === 'RECOMMENDED'
+// 표의 업체에 모두 요청했고 더 찾을 후보도 없음
+export const usedUp = (run: Run, asked: { vendorId: number }[]) => !run.hasMore && run.vendors.every((v) => asked.some((x) => x.vendorId === v.vendorId))
+export const needsAck = (run: Run) => run.isFallbackModel && !run.fallbackAckAt
+
+const REFUSED: Record<string, string> = {
+  RFQ_ALREADY_SENT: '견적요청을 보내는 중이거나 이미 보낸 업체라 바꿀 수 없어요.',
+  FALLBACK_ACK_REQUIRED: '대체 모델이 만든 결과예요. 추천 이유를 먼저 확인해 주세요.',
+  VENDOR_NOT_ELIGIBLE: '지금 추천 결과에 없는 업체라 고를 수 없어요. 바뀐 결과를 확인해 주세요.',
+  LINE_CLOSED: '끝난 업무라 업체를 바꿀 수 없어요.',
+}
+// 응답을 받지 못하면 저장됐을 수도 있어 다시 누르라고 하지 않음. 시간 초과는 ApiError가 아니라 code가 문자열이 아님
+export const refusedOf = ({ code, message }: { code: unknown; message: string }) =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : REFUSED[code] ?? message
 
 export const excludedOf = (run: Run) => run.vendors.length < 5 && run.exclusions.length
   ? run.exclusions.map((e) => `${EXCLUDED[e.reason] ?? '기타'} ${e.count}곳`).join(' · ')

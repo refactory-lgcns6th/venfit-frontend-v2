@@ -21,10 +21,11 @@ type Props = {
   channel: Channel
   conversationId?: string // 없으면 새 대화
   onCreated: (conversationId: string) => void
+  onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -87,6 +88,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       }
       if (!completed) throw new ApiError('CUT', '')
       setPhase('idle')
+      onTurnEnd()
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }

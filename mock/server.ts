@@ -16,6 +16,16 @@ const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NET
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
+type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
+const summaries = new Map<string, Summary>()
+// 지난 대화. MOCK_LIST=empty면 없음, partial이면 일부 실패, fail이면 조회 실패
+for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라스 리프트 핀', '진공 오링', '세라믹 히터', '육각볼트 M8', '리니어 가이드', '볼 스크류', '에어 실린더', '압력 센서', '쿼츠 튜브', '필터 카트리지', '서보 모터', '커플링', '베어링 6204', '석영 윈도우']).entries()) {
+  const conversationId = randomUUID()
+  const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
+  const registered = i % 5 !== 1
+  summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
+}
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
 
@@ -34,14 +44,22 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && !id) {
       const conversationId = randomUUID()
       chats.set(conversationId, [])
+      summaries.set(conversationId, { conversationId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false })
       const { channel } = await readJson(req) as { channel: string }
       return json(200, { data: { conversationId, channel, expiresAt: new Date(Date.now() + 90 * 86400_000).toISOString() } })
+    }
+    if (!id) {
+      if (process.env.MOCK_LIST === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+      const [code, name, pr] = ['itemCode', 'itemName', 'prNo'].map((k) => url.searchParams.get(k))
+      const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      const from = Number(url.searchParams.get('cursor') ?? 0)
+      return json(200, { data: found.slice(from, from + 10), meta: { nextCursor: from + 10 < found.length ? String(from + 10) : null, partial: process.env.MOCK_LIST === 'partial' } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
     if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
     if (req.method === 'GET' && !messages) {
-      const isReadOnly = id === 'readonly'
+      const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
       return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: false } })
     }
     if (req.method === 'POST' && messages) {
@@ -66,6 +84,8 @@ createServer(async (req, res) => {
         await wait(40)
       }
       say('ASSISTANT', answer)
+      const summary = summaries.get(id)
+      if (summary) summary.lastActiveAt = new Date().toISOString()
       event('turn.completed', {})
       return res.end()
     }

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type ApiError, type Channel, type Me } from './api'
 import { Chat } from './Chat'
 import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
 import { Shell } from './Shell'
+import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
 const openChat = () => {
@@ -16,6 +17,7 @@ export function App() {
   const [session, setSession] = useState<Session>({ at: 'loading' })
   const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
   const [logoutError, setLogoutError] = useState('')
+  const leaving = useRef(false)
 
   const load = useCallback(() => {
     setSession({ at: 'loading' })
@@ -31,21 +33,32 @@ export function App() {
     if (location.pathname !== '/') history.pushState(null, '', '/')
     setChat((c) => ({ id: undefined, opened: c.opened + 1 }))
   }
-  const onCreated = (id: string) => {
+  const onCreated = (empNo: string, id: string) => {
+    moveUnsent(empNo, id)
     history.pushState(null, '', `/chat/${encodeURIComponent(id)}`)
     setChat((c) => ({ ...c, id }))
   }
 
   const logout = () => {
     setLogoutError('')
+    leaving.current = true
+    const done = (next: Session) => {
+      clearUnsent() // 쓰던 글을 다음 사람이 볼 수 없게 함
+      setSession(next)
+    }
     api('POST', '/auth/logout').then(
-      () => setSession({ at: 'login' }),
+      () => done({ at: 'login' }),
       (error: ApiError) => {
         const next = afterLogoutError(error)
-        if (next) setSession(next)
-        else setLogoutError(error.message)
+        if (next) return done(next)
+        leaving.current = false
+        setLogoutError(error.message)
       },
     )
+  }
+  const signedOut = () => {
+    restoreSending()
+    setSession((s) => s.at === 'in' ? { at: 'login', ended: !leaving.current } : s) // 로그아웃한 뒤 늦게 온 응답은 무시함
   }
 
   switch (session.at) {
@@ -61,7 +74,7 @@ export function App() {
       return (
         <Shell me={me} onNewChat={channel && newChat} onLogout={logout} error={logoutError}>
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={onCreated} onSignedOut={() => setSession({ at: 'login', ended: true })} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

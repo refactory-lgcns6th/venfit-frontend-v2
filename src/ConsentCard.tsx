@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { api, type ApiError } from './api'
 import { Card } from './Card'
-import { qtyText, savedOf, type ScopeConsent } from './consent'
+import { qtyText, savedOf, type Answer, type Answered, type ScopeConsent } from './consent'
 import { useResult } from './useResult'
-
-type Answer = 'AGREED' | 'DECLINED'
 
 // 다시 눌러도 받아 주지 않아 답하기를 끝내는 오류
 const CLOSED: Record<string, { title: string; note: string }> = {
@@ -13,9 +11,13 @@ const CLOSED: Record<string, { title: string; note: string }> = {
   RETENTION_EXPIRED: { title: '대화의 보존 기간이 지나 답할 수 없어요.', note: '새 대화에서 필요한 품목을 다시 말씀해 주세요.' },
 }
 
+const LOST = '답이 저장됐는지 확인하지 못했어요. 한 번 더 눌러 주세요.'
+
 type Props = {
   conversationId: string
   asked: ScopeConsent
+  answered?: Answered // 다시 불러와 카드가 새로 그려져도 남게 Chat에 둠
+  onAnswered: (answered: Answered) => void
   stale: boolean // 새 질문이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중
   onDraft: (purchaseRequestId: string, versionNo: number) => void
@@ -25,11 +27,10 @@ type Props = {
 }
 
 // U-002 scope.consent.required를 보여 주고, 누를 때만 답을 저장함(U-015). 동의하기 전에는 초안이 없음
-export function ConsentCard({ conversationId, asked, stale, locked, onDraft, onRefused, onSaving, onSignedOut }: Props) {
-  const [done, setDone] = useState<{ title: string; note?: string } | null>(null)
+export function ConsentCard({ conversationId, asked, answered: { done, unsure } = {}, onAnswered, stale, locked, onDraft, onRefused, onSaving, onSignedOut }: Props) {
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
-  const [unsure, setUnsure] = useState<Answer>() // 저장됐는지 모르는 답. 반대 답을 보내 엇갈리지 않게 같은 답만 다시 보냄
-  const { box, live } = useResult<HTMLElement>(done ?? (status?.error && status))
+  const [before] = useState(done) // 카드가 새로 그려질 때는 이미 본 결과로 화면을 옮기지 않음
+  const { box, live } = useResult<HTMLElement>((done !== before && done) || (status?.error && status))
 
   const answer = async (consent: Answer) => {
     onSaving(true)
@@ -37,22 +38,23 @@ export function ConsentCard({ conversationId, asked, stale, locked, onDraft, onR
     try {
       // 다른 창에서 이미 동의했으면 거절해도 동의한 결과가 옴
       const { consent: kept, purchaseRequestId, versionNo } = await api<{ consent: Answer; purchaseRequestId?: string; versionNo?: number }>('POST', `/chat/sessions/${encodeURIComponent(conversationId)}/scope-consent`, { body: { turnId: asked.turnId, consent } })
-      setDone(kept === 'AGREED' ? { title: '용역을 빼고 구매요청 초안을 만들었어요.', note: `뺀 용역: ${asked.excludedServices.join(', ')}` } : { title: '이 요청은 접수하지 않았어요.', note: '필요한 품목이 있으면 다시 말씀해 주세요.' })
+      onAnswered({ done: kept === 'AGREED' ? { title: '용역을 빼고 구매요청 초안을 만들었어요.', note: `뺀 용역: ${asked.excludedServices.join(', ')}` } : { title: '이 요청은 접수하지 않았어요.', note: '필요한 품목이 있으면 다시 말씀해 주세요.' } })
       if (purchaseRequestId) onDraft(purchaseRequestId, versionNo ?? 0)
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'DRAFT_NOT_EDITABLE') onRefused()
-      if (CLOSED[code]) return setDone(CLOSED[code])
+      if (CLOSED[code]) return onAnswered({ done: CLOSED[code] })
       const lost = code === 'NETWORK' || code === 'UNKNOWN'
-      if (lost) setUnsure(consent)
-      setStatus({ text: lost ? '답이 저장됐는지 확인하지 못했어요. 한 번 더 눌러 주세요.' : message, error: true })
+      if (lost) onAnswered({ unsure: consent })
+      setStatus({ text: lost ? LOST : message, error: true })
     } finally {
       onSaving(false)
     }
   }
 
-  const asking = !done && !stale
+  const shown = status ?? (unsure && { text: LOST, error: true })
+  const asking = !done && (!stale || !!unsure) // 저장됐는지 모르면 새 질문이 나와도 같은 답을 다시 보낼 수 있어야 함
   return (
     <Card title={asking ? '용역을 빼고 접수할까요?' : '용역 제외'} box={box}>
       {asking && (
@@ -68,10 +70,10 @@ export function ConsentCard({ conversationId, asked, stale, locked, onDraft, onR
         </dl>
       )}
       {asking && <div className="card-note">용역은 벤핏에서 접수하지 않아요. 용역을 빼는 데 동의하면 위 품목만 초안으로 만들고, 동의하지 않으면 이 요청은 접수하지 않아요.</div>}
-      <div className={done || stale || status ? 'card-body' : undefined} ref={live} role="status">
+      <div className={done || !asking || shown ? 'card-body' : undefined} ref={live} role="status">
         {done ? <><p><b>{done.title}</b></p>{done.note && <p className="note">{done.note}</p>}</>
-          : stale ? <p>아래에 새로 나온 질문에 답해 주세요.</p>
-            : status && <p className={status.error ? 'err' : 'note'}>{status.text}</p>}
+          : !asking ? <p>아래에 새로 나온 질문에 답해 주세요.</p>
+            : shown && <p className={shown.error ? 'err' : 'note'}>{shown.text}</p>}
       </div>
       {asking && <div className="card-foot">
         {unsure !== 'DECLINED' && <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void answer('AGREED')}>용역 빼고 접수하기</button>}

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
-import type { ScopeConsent } from './consent'
+import type { Answered, ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
 import { DraftCard } from './DraftCard'
 import { packKey, packShown, relink, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
@@ -53,6 +53,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
   const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
   const [results, setResults] = useState<Record<string, Result | undefined>>({}) // 등록하거나 취소한 결과. 다시 불러와 카드가 새로 그려져도 남게 여기 둠
+  const [answers, setAnswers] = useState<Record<string, Answered | undefined>>({}) // 동의 질문에 답한 결과. 물은 턴마다 둠
   const [saving, setSaving] = useState(false)
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
@@ -132,7 +133,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
       const known = [...versions.current.keys()]
-      setLines(relink(c.messages, known))
+      setLines((all) => relink(c.messages, known, all.flatMap((l) => l.consent ?? [])))
       for (const d of known) void showDraft(d)
       setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
       setReads((n) => n + 1)
@@ -308,7 +309,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => setAnswers((all) => ({ ...all, [l.consent!.turnId]: a }))} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
           {waiting && <div className="msg-ai working enter"><span className="ai-mark" aria-hidden="true" /><p><span className="shimmer">요청을 읽는 중</span></p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>

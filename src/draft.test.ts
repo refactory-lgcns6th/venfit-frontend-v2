@@ -145,3 +145,11 @@ test('다시 불러와도 이 화면에서 본 초안이 남음', () => {
   assert.deepEqual(at(message('a', 'USER')), [['a', 'user', undefined], ['drafts', 'venfit', ['d1', 'd2']]])
   assert.equal(relink([message('a', 'USER')], []).length, 1)
 })
+
+test('다시 불러와도 이 화면에서 본 동의 질문이 물은 답변에 남음', () => {
+  const message = (turnId: string, role: string) => ({ chatMessageId: turnId + role, turnId, role, content: '' }) as Parameters<typeof relink>[0][number]
+  const asked = { turnId: 't1', includedLines: [], excludedServices: [] }
+  const lines = relink([message('t1', 'USER'), message('t1', 'ASSISTANT'), message('t2', 'USER'), message('t2', 'ASSISTANT')], [], [asked])
+  assert.deepEqual(lines.map((l) => l.consent), [undefined, asked, undefined, undefined])
+  assert.deepEqual(relink([message('t1', 'USER')], [], [asked]).map((l) => l.consent), [undefined, asked]) // 답변이 아직 저장되지 않음
+})

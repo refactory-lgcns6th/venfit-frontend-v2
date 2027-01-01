@@ -6,6 +6,10 @@ export type ScopeConsent = {
   excludedServices: string[]
 }
 
+export type Answer = 'AGREED' | 'DECLINED'
+// 답한 결과. unsure는 저장됐는지 모르는 답이고, 반대 답을 보내 엇갈리지 않게 같은 답만 다시 보냄
+export type Answered = { done?: { title: string; note?: string }; unsure?: Answer }
+
 // 모르는 수량이나 단위는 비워 두지 않고 확인이 필요하다고 알림
 export function qtyText({ requestedQty: qty, requestedUom: uom }: Pick<ScopeConsent['includedLines'][number], 'requestedQty' | 'requestedUom'>) {
   if (qty == null && !uom) return '수량과 단위 확인 필요'

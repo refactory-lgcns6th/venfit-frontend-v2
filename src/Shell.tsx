@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Me, Role } from './api'
+import { IconPlus } from './Icons'
 import logo from './assets/logo.svg'
 import { flowMode, MODES, savedMode } from './mode'
 
@@ -17,11 +18,13 @@ function ModeSwitch() {
   )
 }
 
-export function Shell({ me, onLogout, error, children }: { me: Me; onLogout: () => void; error?: string; children: ReactNode }) {
+export function Shell({ me, onNewChat, onLogout, error, children }: { me: Me; onNewChat?: () => void; onLogout: () => void; error?: string; children: ReactNode }) {
+  // 누르면 버튼 자리가 바뀌므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함
   return (
-    <div className="app">
+    <div className="app" onClickCapture={(e) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation() } }}>
       <nav className="side" aria-label="벤핏">
         <a className="brand" href="/" aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
+        {onNewChat && <button type="button" className="new-btn" onClick={onNewChat}><IconPlus /> 새 구매요청</button>}
         <div className="side-scroll" />
         {error && <p role="alert" className="side-err">{error}</p>}
         <ModeSwitch />

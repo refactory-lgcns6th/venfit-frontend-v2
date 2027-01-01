@@ -1,6 +1,10 @@
 // 백엔드가 준비되기 전에 화면을 확인하는 가짜 응답. 모양은 API 명세 v0.6을 따름. 이미지에는 들어가지 않음
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
+// 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { json as readJson } from 'node:stream/consumers'
+import { setTimeout as wait } from 'node:timers/promises'
 
 const users = {
   requester: { empNo: 'E1001', displayName: '신상혁', roles: ['REQUESTER'], erpScopes: ['erp.write'] },
@@ -8,14 +12,64 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
-createServer((req, res) => {
+type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
+const chats = new Map<string, Message[]>()
+const answered = new Map<string, string>() // clientMessageId → turnId
+let failedOnce = false
+
+createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
   const cookies = req.headers.cookie ?? ''
   const loggedIn = cookies.includes('VENFIT_SESSION=mock')
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
   const fail = (code: string, message: string) => json(status[code], { error: { code, message, details: [], traceId: 'mock' } })
+
+  const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages)?)?$/)
+  if (chat) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const [, id, messages] = chat
+    if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (req.method === 'POST' && !id) {
+      const conversationId = randomUUID()
+      chats.set(conversationId, [])
+      const { channel } = await readJson(req) as { channel: string }
+      return json(200, { data: { conversationId, channel, expiresAt: new Date(Date.now() + 90 * 86400_000).toISOString() } })
+    }
+    if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
+    const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
+    if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
+    if (req.method === 'GET' && !messages) {
+      const isReadOnly = id === 'readonly'
+      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: false } })
+    }
+    if (req.method === 'POST' && messages) {
+      const { clientMessageId, text } = await readJson(req) as { clientMessageId: string; text: string }
+      if (!clientMessageId || req.headers['idempotency-key'] !== clientMessageId) return fail('VALIDATION_FAILED', 'Idempotency-Key가 clientMessageId와 다릅니다.')
+      if (text.includes('한도')) return fail('USAGE_LIMIT_REACHED', '이 구매요청에서 쓸 수 있는 사용량을 모두 썼습니다.')
+      if (text.includes('장애') && (failedOnce = !failedOnce)) { res.writeHead(502); return res.end('<html>') }
+      const turnId = answered.get(clientMessageId) ?? randomUUID()
+      const say = (role: Message['role'], content: string) => log.push({ chatMessageId: randomUUID(), turnId, role, content, refs: null, createdAt: new Date().toISOString() })
+      if (!answered.has(clientMessageId)) say('USER', text)
+      answered.set(clientMessageId, turnId)
+      const answer = `"${text}"라고 하셨네요. 지금은 가짜 응답이라 실제로 조회하거나 등록하지 않아요.` + (text.includes('긴 답') ? '\n\n화면이 따라 내려가는지 보는 줄이에요.'.repeat(30) : '')
+      const event = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      event('turn.started', { turnId })
+      event('intent', { intentKind: 'GENERAL_QUESTION', toolInvocationAllowed: false })
+      await wait(700)
+      const parts = answer.match(/[\s\S]{1,6}/g)!
+      for (const [i, part] of parts.entries()) {
+        if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
+        event('message.delta', { text: part })
+        await wait(40)
+      }
+      say('ASSISTANT', answer)
+      event('turn.completed', {})
+      return res.end()
+    }
+  }
 
   switch (`${req.method} ${url.pathname}`) {
     case 'GET /api/v1/auth/login': {

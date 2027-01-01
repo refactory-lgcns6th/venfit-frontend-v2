@@ -18,10 +18,11 @@ function Card({ title, body, error, children }: { title: string; body: string; e
   )
 }
 
-export function Login({ error }: { error?: string }) {
+export function Login({ error, ended }: { error?: string; ended?: boolean }) {
   return (
     <Card title="채팅으로 끝내는 구매 업무" body="구매요청 등록부터 업체 추천, 견적 비교까지 벤핏이 대화 속에서 도와드려요." error={error}>
-      <a className="btn btn-pri btn-wide" href={loginUrl(location.pathname + location.search)}>회사 계정으로 로그인</a>
+      {ended && <p role="alert">로그인이 끝나 다시 로그인해 주세요.</p>}
+      <a className="btn btn-pri btn-wide" href={loginUrl(location.pathname + location.search)}>회사 계정으로 {ended && '다시 '}로그인</a>
     </Card>
   )
 }

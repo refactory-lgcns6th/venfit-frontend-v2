@@ -1,18 +1,12 @@
-const today = () => new Date().toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' })
+export const today = () => new Date().toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' })
 
-// 첫 화면. 할 일 목록은 인사 아래에 붙음
-export function Home({ name }: { name: string }) {
+// 첫 화면의 인사. 할 일 목록은 이 아래에 붙음
+export function Home({ name, text, note }: { name: string; text: string; note?: string }) {
   return (
-    <main className="main">
-      <header className="top">{today()}</header>
-      <div className="thread">
-        <div className="col home">
-          <div className="hello">
-            <span className="ai-mark" aria-hidden="true" />
-            <h2><b>{name} 님,</b> 안녕하세요</h2>
-          </div>
-        </div>
-      </div>
-    </main>
+    <div className="hello enter">
+      <span className="ai-mark" aria-hidden="true" />
+      <h2><b>{name} 님,</b> {text}</h2>
+      {note && <p>{note}</p>}
+    </div>
   )
 }

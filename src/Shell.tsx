@@ -18,14 +18,14 @@ function ModeSwitch() {
   )
 }
 
-export function Shell({ me, onNewChat, onLogout, error, children }: { me: Me; onNewChat?: () => void; onLogout: () => void; error?: string; children: ReactNode }) {
+export function Shell({ me, onNewChat, list, onLogout, error, children }: { me: Me; onNewChat?: () => void; list?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }) {
   // 누르면 버튼 자리가 바뀌므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함
   return (
     <div className="app" onClickCapture={(e) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation() } }}>
       <nav className="side" aria-label="벤핏">
         <a className="brand" href="/" aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
         {onNewChat && <button type="button" className="new-btn" onClick={onNewChat}><IconPlus /> 새 구매요청</button>}
-        <div className="side-scroll" />
+        {list ?? <div className="side-scroll" />}
         {error && <p role="alert" className="side-err">{error}</p>}
         <ModeSwitch />
         <div className="me">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -40,6 +40,14 @@ test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () =>
   mock.restoreAll()
   mock.method(globalThis, 'fetch', async () => { throw new TypeError('failed') })
   await assert.rejects(api('GET', '/me'), { code: 'NETWORK' })
+})
+
+test('목록은 다음 쪽 자리와 일부 실패를 함께 받고, 없으면 마지막 쪽으로 봄', async () => {
+  reply(200, '{"data":[1],"meta":{"nextCursor":"c1","partial":true}}')
+  assert.deepEqual(await apiPage('/chat/sessions'), { items: [1], nextCursor: 'c1', partial: true })
+  mock.restoreAll()
+  reply(200, '{"data":[]}')
+  assert.deepEqual(await apiPage('/chat/sessions'), { items: [], nextCursor: null, partial: false })
 })
 
 test('돌아올 주소를 인코딩함', () => {

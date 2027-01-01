@@ -23,10 +23,11 @@ type Props = {
   channel: Channel
   conversationId?: string // 없으면 새 대화
   onCreated: (conversationId: string) => void
+  onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -101,6 +102,8 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       const { phase, text: why, again } = afterSendError(refused)
       setPhase(phase)
       setFailure({ text: why, action: again && (again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }) })
+    } finally {
+      onTurnEnd() // 끊기거나 다른 대화로 옮겨도 서버에는 글이 남음
     }
   }
 

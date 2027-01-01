@@ -16,6 +16,12 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, on
   const [tries, setTries] = useState(0)
   const top = useRef<HTMLDivElement>(null)
 
+  // 다시 추천한 결과로 바뀌면 앞 추천의 근거를 남기지 않음
+  useEffect(() => {
+    if (top.current!.parentElement!.contains(document.activeElement)) top.current!.focus({ preventScroll: true }) // 곧 누른 링크가 사라짐
+    setFound(undefined)
+    setGone(undefined)
+  }, [evalRunId])
   useEffect(() => {
     const stop = new AbortController()
     setState('loading')

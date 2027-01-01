@@ -86,6 +86,7 @@
 }
 [data-theme~="light"] .brand,
 [data-theme~="light"] .new-btn,
+[data-theme~="light"] .conv[aria-current="page"],
 [data-theme~="light"] .me b { color: var(--side-text); }
 [data-theme~="light"] .new-btn { background: rgba(255, 255, 255, 0.6); }
 [data-theme~="light"] .new-btn:hover { background: rgba(255, 255, 255, 0.9); }

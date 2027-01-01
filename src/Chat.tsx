@@ -89,7 +89,6 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       }
       if (!completed) throw new ApiError('CUT', '')
       setPhase('idle')
-      onTurnEnd()
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
@@ -103,6 +102,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       const { phase, text: why, again } = afterSendError(refused)
       setPhase(phase)
       setFailure({ text: why, action: again && (again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }) })
+    } finally {
+      onTurnEnd() // 끊기거나 다른 대화로 옮겨도 서버에는 글이 남음
     }
   }
 

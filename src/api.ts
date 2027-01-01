@@ -70,9 +70,10 @@ export async function apiPage<T>(path: string, options: Options = {}): Promise<{
 }
 
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨
-export async function* sendMessage(conversationId: string, clientMessageId: string, text: string, signal: AbortSignal): AsyncGenerator<SseEvent> {
+export async function* sendMessage(conversationId: string, clientMessageId: string, text: string, signal: AbortSignal, onAccepted: () => void): AsyncGenerator<SseEvent> {
   const path = `/chat/sessions/${encodeURIComponent(conversationId)}/messages`
   const res = await request('POST', path, 'text/event-stream', { body: { clientMessageId, text }, idempotencyKey: clientMessageId, signal })
+  onAccepted()
   if (res.body) yield* readEvents(res.body)
 }
 

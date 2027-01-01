@@ -58,10 +58,10 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
   cookie('XSRF-TOKEN=t')
   const f = reply(200, 'event: turn.completed\ndata: {}\n\n')
   const events = []
-  for await (const e of sendMessage('c/1', 'k1', '볼트', new AbortController().signal)) events.push(e.type)
+  for await (const e of sendMessage('c/1', 'k1', '볼트', new AbortController().signal, () => events.push('받음'))) events.push(e.type)
   const [url, init] = f.mock.calls[0].arguments as unknown as [string, RequestInit]
   assert.equal(url, '/api/v1/chat/sessions/c%2F1/messages')
   assert.equal(init.headers!['Idempotency-Key' as never], 'k1')
   assert.deepEqual(JSON.parse(init.body as string), { clientMessageId: 'k1', text: '볼트' })
-  assert.deepEqual(events, ['turn.completed'])
+  assert.deepEqual(events, ['받음', 'turn.completed'])
 })

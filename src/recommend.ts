@@ -1,7 +1,8 @@
-import { dayOf, whenOf, type Spec as AskedSpec } from './format.ts'
+import { dayOf, momentOf, whenOf, type Spec as AskedSpec } from './format.ts'
 
 type Verdict = 'MET' | 'UNMET' | 'UNKNOWN'
 export type Vendor = {
+  evalCandidateId: string
   vendorId: number
   vendorName: string | null
   isExistingSupplier: boolean
@@ -35,6 +36,7 @@ export type Run = {
   exclusions: { reason: string; count: number }[]
   hasMore: boolean
   isFallbackModel: boolean
+  fallbackAckAt: string | null
   vendors: Vendor[]
   next?: { by: string; stopped: boolean } // 뒤에 시작한 평가가 있음. 아직 하는 중이거나 마치지 못함
 }
@@ -52,9 +54,9 @@ const EXCLUDED: Record<string, string> = {
 const SPEC = { VERIFIED: ['모두 일치', 'ok'], PARTIAL: ['일부 일치', 'warn'], NOT_MATCHED: ['불일치', 'risk'], PENDING: ['스펙 검증 보류', 'unk'] } // 글자와 점 색
 
 // 담당자가 요청해 새로 평가하는 일
-export const WORK: Record<string, { running: string; halted: string }> = {
-  EVIDENCE_REQUEST: { running: '확인 안 된 조건을 조사하고 있어요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.' },
-  ADDED_CONDITION: { running: '바꾼 조건으로 다시 추천하고 있어요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.' },
+export const WORK: Record<string, { running: string; held: string; halted: string }> = {
+  EVIDENCE_REQUEST: { running: '확인 안 된 조건을 조사하고 있어요.', held: '보류 중이에요. 재개하면 확인 안 된 조건을 이어서 조사해요.', halted: '확인 안 된 조건을 끝까지 조사하지 못했어요.' },
+  ADDED_CONDITION: { running: '바꾼 조건으로 다시 추천하고 있어요.', held: '보류 중이에요. 재개하면 바꾼 조건으로 이어서 추천해요.', halted: '바꾼 조건으로 다시 추천하지 못했어요.' },
 }
 const ended = (run: Run) => ['DONE', 'FAILED', 'STOPPED'].includes(run.status)
 
@@ -69,16 +71,38 @@ export function shownOf(runs: Run[], now?: Run | null): Run | null {
 }
 
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
-export function stateOf(run?: Run): { text: string; wait?: true } | undefined {
+export function stateOf(run?: Run, onHold = false): { text: string; wait?: true } | undefined {
   if (!run) return { text: '아직 추천 결과가 없어요.', wait: true }
-  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger].running, wait: true }
+  if (run.trigger in WORK && run.status !== 'DONE') return ended(run) ? { text: WORK[run.trigger].halted } : { text: WORK[run.trigger][onHold ? 'held' : 'running'], wait: true }
   if (run.result === 'LOOKUP_FAILED') return { text: '업체를 조회하지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'FAILED') return { text: '추천을 마치지 못했어요. 맞는 업체가 없다는 뜻은 아니에요.', wait: true }
   if (run.status === 'STOPPED') return { text: '정해진 한도에 닿아 추천을 끝까지 마치지 못했어요.' }
-  if (run.status !== 'DONE') return { text: '업체를 찾고 있어요.', wait: true }
+  if (run.status !== 'DONE') return { text: onHold ? '보류 중이에요. 재개하면 이어서 업체를 찾아요.' : '업체를 찾고 있어요.', wait: true }
   if (run.result === 'NONE') return { text: NONE[run.noneReason ?? ''] ?? '추천할 수 있는 업체가 없어요.' } // 사유가 비면 확인하지 못해 빠진 업체일 수도 있음
   if (!run.vendors.length) return { text: '아직 추천 결과가 없어요.', wait: true }
 }
+
+const DELETED: Record<string, string> = { LINE_DELETED: 'ERP에서 이 품목이 삭제돼 끝난 업무예요.', PR_DELETED: 'ERP에서 구매요청이 삭제돼 끝난 업무예요.' }
+// U-022. 끝나지 않은 품목에는 두 값이 없음
+export type Closed = { closedReason?: string; closedAt?: string }
+export const closedOf = ({ closedReason, closedAt }: Closed) =>
+  closedReason && `${DELETED[closedReason] ?? '끝난 업무예요.'}${closedAt ? ` 삭제 시각: ${momentOf(closedAt)}` : ''}`
+
+// 추천이 끝난 결과에 나온 업체만 견적요청 대상으로 고를 수 있음
+export const choosable = (run: Run) => run.status === 'DONE' && run.result === 'RECOMMENDED'
+// 표의 업체에 모두 요청했고 더 찾을 후보도 없음
+export const usedUp = (run: Run, asked: { vendorId: number }[]) => !run.hasMore && run.vendors.every((v) => asked.some((x) => x.vendorId === v.vendorId))
+export const needsAck = (run: Run) => run.isFallbackModel && !run.fallbackAckAt
+
+const REFUSED: Record<string, string> = {
+  RFQ_ALREADY_SENT: '견적요청을 보내는 중이거나 이미 보낸 업체라 바꿀 수 없어요.',
+  FALLBACK_ACK_REQUIRED: '대체 모델이 만든 결과예요. 추천 이유를 먼저 확인해 주세요.',
+  VENDOR_NOT_ELIGIBLE: '지금 추천 결과에 없는 업체라 고를 수 없어요. 바뀐 결과를 확인해 주세요.',
+  LINE_CLOSED: '끝난 업무라 업체를 바꿀 수 없어요.',
+}
+// 응답을 받지 못하면 저장됐을 수도 있어 다시 누르라고 하지 않음. 시간 초과는 ApiError가 아니라 code가 문자열이 아님
+export const refusedOf = ({ code, message }: { code: unknown; message: string }) =>
+  typeof code !== 'string' || code === 'NETWORK' || code === 'UNKNOWN' ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : REFUSED[code] ?? message
 
 export const excludedOf = (run: Run) => run.vendors.length < 5 && run.exclusions.length
   ? run.exclusions.map((e) => `${EXCLUDED[e.reason] ?? '기타'} ${e.count}곳`).join(' · ')
@@ -142,3 +166,45 @@ export function evidenceOf(e: Source) {
   const at = [e.referenceDate && `${dayOf(e.referenceDate)} 기준`, e.capturedAt && `${whenOf(e.capturedAt)} 수집`, e.checkedAt && `${whenOf(e.checkedAt)} 확인`]
   return { href: url?.href, host: url?.host, text: [e.locator, ...at].filter(Boolean).join(' · ') }
 }
+
+export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
+
+export const NO_TRADE: Record<string, string> = {
+  NONE: 'ERP에 거래 실적이 없어요.',
+  RESTRICTED: 'ERP에서 거래가 제한된 업체라 거래 실적을 보여 드릴 수 없어요.',
+  LOOKUP_FAILED: '업체의 사업자등록번호를 하나로 확인하지 못해 ERP에서 찾지 못했어요. 실적이 없다는 뜻은 아니에요.',
+}
+
+// 최근 거래부터. ERP가 주지 않은 단가와 납기는 비었다고 알림
+export const tradesOf = ({ records }: Trades) => [...records].sort((a, b) => b.date.localeCompare(a.date)).map((r) => ({
+  name: r.itemName === '미확인' ? '품목명 확인 안 됨' : r.itemName, day: dayOf(r.date),
+  text: `수량 ${Number(r.qty).toLocaleString('ko-KR')} · 단가 ${r.unitPrice == null ? '확인 안 됨' : `${Number(r.unitPrice).toLocaleString('ko-KR')}원`} · 납기 ${r.leadTimeDays == null ? '확인 안 됨' : `${r.leadTimeDays}일`}`,
+  note: [r.itemCode && `품목 코드 ${r.itemCode}`, r.appliedAt !== r.date && `${dayOf(r.appliedAt)} 기준`].filter(Boolean).join(' · '),
+}))
+
+type Spec = { name?: string; axis?: string /* 공급 집계는 ERP 원문 그대로라 이름이 다름 */; value: unknown; unit?: string | null }
+// U-047. 등록번호를 확인하지 못했으면 registrations가 비고, 게시 품목(BASE)과 입고 품목(TRANSACTION)이 items에 함께 옴
+export type VendorInfo = {
+  erpVendorCode?: string
+  registrations: { businessRegNo: string; bizStatus: string | null; bizStatusAsOf: string | null }[]
+  items: { rawName: string | null; specs: Spec[]; supplyKind?: string; collectionOrigin: string; referenceDate?: string; checkedAt?: string }[]
+  supplySummaries: { itemName: string; spec: Spec[] }[]
+}
+const ROLE: Record<string, string> = { manufacturer: '제조사', seller: '판매사', supplier: '공급사', brand: '브랜드' }
+const YES: Record<string, string> = { true: '예', false: '아니요' }
+const specsOf = (specs: Spec[]) => specs.map((s) => `${s.name ?? s.axis} ${YES[String(s.value)] ?? s.value}${s.unit ?? ''}`).join(' · ')
+const monthOf = (date: string) => new Date(date).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long' })
+
+// 입고 실적은 제조나 주생산품의 근거가 아니어서 게시 품목과 다르게 적고, 거래일은 기준 월까지만 보임
+export const vendorInfoOf = ({ registrations, items, supplySummaries }: VendorInfo) => ({
+  registrations: registrations.map((r) => ({
+    no: r.businessRegNo.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3'),
+    status: r.bizStatus ? `${r.bizStatus}${r.bizStatusAsOf ? ` · ${whenOf(r.bizStatusAsOf)} 확인` : ''}` : '영업 상태 확인 안 됨',
+  })),
+  // 우리 회사 입고 품목이 접힌 목록에 묻히지 않게 앞에 둠
+  items: items.toSorted((a, b) => Number(b.collectionOrigin === 'TRANSACTION') - Number(a.collectionOrigin === 'TRANSACTION')).map((i) => ({
+    name: i.rawName ?? '품목명 확인 안 됨', role: ROLE[i.supplyKind ?? ''], specs: specsOf(i.specs),
+    note: i.collectionOrigin === 'TRANSACTION' ? `우리 회사 입고 실적${i.referenceDate ? ` · ${monthOf(i.referenceDate)} 기준` : ''}` : `공개된 판매 정보${i.checkedAt ? ` · ${whenOf(i.checkedAt)} 확인` : ''}`,
+  })),
+  summaries: supplySummaries.map((s) => ({ name: s.itemName, specs: specsOf(s.spec) })),
+})

@@ -12,7 +12,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 409, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -56,7 +56,7 @@ const runOf = (n: number) => {
     ['미래하이텍', false, 'UNREGISTERED', 'PENDING', null, judge(3, 0, 2), '규격 대조를 마치지 못해 나머지 조건으로 평가함'],
     ['동서볼트', true, 'TRADABLE', 'NOT_MATCHED', 0, judge(2, 2, 1), '대체 규격만 취급해 확인이 필요함'],
   ].map(([vendorName, isExistingSupplier, erpTradingStatus, specMatch, matchedSpecCount, judgments, reason], i) => ({ evalCandidateId: `c${i}`, vendorId: i + 1, vendorName, isExistingSupplier, erpTradingStatus, status: 'RECOMMENDABLE', rank: i + 1, shownRound: 1, reason, specMatch, matchedSpecCount, totalSpecCount: 4, judgments }))
-  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: ['같은 규격 취급', '납품 실적', '납기 2주 이내', '품질 인증', '시험 성적서 제공'].map((text, i) => ({ criterionKey: `k${i}`, criterionSource: 'BASE', isRequired: i === 0, text })), exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: null, vendors: all.slice(0, 3) }
+  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: ['같은 규격 취급', '납품 실적', '납기 2주 이내', '품질 인증', '시험 성적서 제공'].map((text, i) => ({ criterionKey: `k${i}`, criterionSource: 'BASE', isRequired: i === 0, text })), exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: acked.get(n) ?? null, vendors: all.slice(0, 3) }
   const none = { result: 'NONE', vendors: [] }
   if (n === 1002) return { ...run, hasMore: true, vendors: all }
   if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
@@ -67,6 +67,27 @@ const runOf = (n: number) => {
   return n === 1013 ? undefined : run
 }
 const searched = new Set<number>()
+const acked = new Map<number, string>() // 대체 모델의 추천을 재확인한 시각
+const targets = new Map<number, Set<number>>([[1003, new Set([1, 9])]]) // 고른 업체. PR-2026-1003은 표에 없는 업체도 골라져 있음
+const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+const heldAt = new Map<number, number>([[1019, Date.now()]]) // 보류한 품목과 시각. 작업의 시계가 멈춤
+const clock = (n: number) => heldAt.get(n) ?? Date.now()
+// 견적요청. made는 초안을 만든 업체와 상태임. 납품 장소에 '거절', '중단', '유실', '삭제'를 쓰면 그 상황을 흉내 냄
+type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
+const rfqs = new Map<number, Rfq>()
+const rfqOf = (n: number) => {
+  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : []), readyAt: 0, ids: [] }
+  rfqs.set(n, rfq)
+  if (rfq.ids.length && clock(n) >= rfq.readyAt) {
+    for (const id of rfq.stopped ? [] : rfq.ids) {
+      rfq.made.set(id, 'DRAFT_APPROVAL_WAIT')
+      targets.get(n)?.delete(id)
+    }
+    rfq.ids = []
+  }
+  return rfq
+}
+let lineReads = 0
 
 type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; needsReconfirm: string[]; holdReason?: string; conversionEvidence?: unknown; specs?: unknown; requestedDeliveryDate?: string | null }
 type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; similar?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
@@ -359,7 +380,7 @@ createServer(async (req, res) => {
     if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     const run = runOf(n)
     const again = { ...runOf(1), evalRunId: 'again', trigger: 'EVIDENCE_REQUEST', status: n === 1006 ? 'COLLECTING' : 'FAILED', result: null, vendors: [] }
-    return json(200, { data: { runs: run ? n === 1006 || n === 1012 ? [again, run] : [run] : [], selectedVendorIds: [], mirrorVersion: 1 } })
+    return json(200, { data: { runs: run ? n === 1006 || n === 1012 ? [again, run] : [run] : [], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
   }
 
   // 셋째는 근거를 모으는 중(두 번째 조회부터 끝남), 넷째는 첫 조회가 실패하고 스펙 대조도 마치지 못함. 다섯째는 표와 달리 근거가 비어 있음. 둘째는 평가한 뒤 업체명이 바뀌었고, 업체 표기와 호칭의 업체 값이 남아 있지 않음
@@ -389,6 +410,120 @@ createServer(async (req, res) => {
       ] })),
       unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: 'NO_RESULT', needed: 'product_certification' })),
     } })
+  }
+
+  // 첫째는 등록번호가 둘이라 하나로 정한 값이 없음. 넷째부터는 확인된 것이 없음
+  const vendorId = Number(url.pathname.match(/^\/api\/v1\/vendors\/(\d+)$/)?.[1])
+  if (vendorId && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    const vendorName = runOf(1002)?.vendors.find((v) => v.vendorId === vendorId)?.vendorName
+    if (!vendorName) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    const checkedAt = '2026-12-01T00:00:00.000000Z'
+    const item = (n: number, supplyKind: string) => ({ listingItemId: n, rawName: `HEX BOLT M8X${n * 10}`, supplyKind, collectionOrigin: 'BASE', checkedAt, specs: [{ name: '재질', value: 'SUS304' }, { name: '길이', value: `${n * 10}mm` }] })
+    const received = { rawName: '육각볼트 M8X30', collectionOrigin: 'TRANSACTION', referenceDate: '2026-11-12', checkedAt, specs: [{ name: '길이', value: 30, unit: 'mm' }] }
+    const one = { businessRegNo: `00000010${String(vendorId).padStart(2, '0')}`, bizStatus: vendorId < 4 ? '계속사업자' : null, bizStatusAsOf: vendorId < 4 ? checkedAt : null }
+    return json(200, { data: {
+      vendorId, vendorName, ...(vendorId !== 1 && { businessRegNo: one.businessRegNo, ...(one.bizStatus && { bizStatus: one.bizStatus, bizStatusAsOf: checkedAt }) }), ...(vendorId < 3 && { erpVendorCode: `V0${vendorId}` }),
+      registrations: vendorId === 1 ? [one, { businessRegNo: '0000009001', bizStatus: null, bizStatusAsOf: null }] : [one],
+      items: vendorId === 1 ? [...Array.from({ length: 6 }, (_, i) => item(i + 1, 'manufacturer')), received] : vendorId < 4 ? [item(3, 'seller')] : [],
+      supplySummaries: vendorId < 3 ? [{ summaryId: `s${vendorId}`, businessNo: one.businessRegNo, itemName: '육각볼트', spec: [{ axis: '호칭', value: 'M8' }], evidence: 'goods_received' }] : [], distributionVersion: 1,
+    } })
+  }
+
+  // 넷째는 첫 조회가 실패, 다섯째는 사업자등록번호를 정하지 못함
+  const trade = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/vendors\/(\d+)\/trade-history$/)
+  if (trade && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(700)
+    const id = Number(trade[2])
+    if (!runOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
+    if (id === 4 && !viewed.has(trade[0])) {
+      viewed.add(trade[0])
+      return fail('ERP_UNAVAILABLE', 'ERP 거래 실적을 확인하지 못했습니다.')
+    }
+    const records = id > 2 ? [] : Array.from({ length: id === 1 ? 7 : 2 }, (_, i) => {
+      const date = `2026-${String(i + 3).padStart(2, '0')}-12`
+      return i ? { date, itemCode: 'MAT-100110', itemName: '육각볼트 M8X30', qty: `${i * 600}.000`, unitPrice: '85.50', leadTimeDays: 10 + i, appliedAt: date } : { date, itemCode: null, itemName: '미확인', qty: '40.000', unitPrice: null, leadTimeDays: null, appliedAt: date }
+    })
+    return json(200, { data: { status: id === 5 ? 'LOOKUP_FAILED' : records.length ? 'FOUND' : 'NONE', records } })
+  }
+
+  // U-022. 화면이 쓰는 rfq와 종료 사유만 채움. PR-2026-1015는 첫 조회가 실패함
+  const line = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)$/)
+  if (line && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(400)
+    const n = Number(line[1])
+    if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
+    if (n === 1015 && !lineReads++) return fail('ERP_UNAVAILABLE', '품목 상세를 불러오지 못했습니다.')
+    const rfq = rfqOf(n)
+    const names = new Map(runOf(1002)!.vendors.map((v) => [v.vendorId, v.vendorName as string]))
+    const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
+    if (late) rfq.late = true
+    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: names.get(vendorId) ?? '성진볼트', status: state, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'DRAFT_APPROVAL_WAIT' ? 'APPROVAL_WAIT' : 'DONE', sentAt: state === 'DRAFT_APPROVAL_WAIT' ? null : '2026-12-27T02:00:00Z' }] }))
+    return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+  }
+
+  // U-050
+  const request = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/rfqs$/)
+  if (request && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    await wait(400)
+    const n = Number(request[1])
+    const rfq = rfqOf(n)
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { vendorIds, replyDeadline, conditions } = await readJson(req) as { vendorIds: number[]; replyDeadline: string; conditions?: Rfq['conditions'] }
+    const accept = () => json(202, { data: { rfqId: `rfq-${n}`, rfqVendorIds: vendorIds.map((id) => `rv-${id}`), taskRunId: rfq.taskRunId } })
+    if (conditions?.deliveryPlace?.includes('삭제')) closed.set(n, { closedReason: 'LINE_DELETED', closedAt: new Date().toISOString() })
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+    if (rfq.key === key) return accept()
+    if (!key || !(new Date(replyDeadline) > new Date())) return fail('VALIDATION_FAILED', '회신 기한은 지금보다 뒤여야 합니다.')
+    if (!vendorIds.length) return fail('NO_TARGET_SELECTED', '견적요청 대상 업체가 없습니다.')
+    if (vendorIds.some((id) => !targets.get(n)?.has(id)) || conditions?.deliveryPlace?.includes('거절')) return fail('VENDOR_NOT_ELIGIBLE', '선택한 업체가 아닙니다.')
+    if (conditions && n === 1002) return fail('RFQ_ALREADY_SENT', '이미 보낸 견적요청의 구매 조건은 바꿀 수 없습니다.')
+    Object.assign(rfq, { key, taskRunId: randomUUID(), readyAt: clock(n) + 3000, ids: vendorIds, replyDeadline, ...(conditions && { conditions }), stopped: conditions?.deliveryPlace?.includes('중단') })
+    console.log(`견적요청 접수 ${n}`)
+    return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
+  }
+
+  // U-116
+  const operation = url.pathname.match(/^\/api\/v1\/operations\/([^/]+)$/)
+  if (operation && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const [n, rfq] = [...rfqs].find(([, r]) => r.taskRunId === operation[1]) ?? []
+    if (!n || !rfq) return fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
+    return json(200, { data: { operationId: operation[1], kind: 'TASK_RUN', status: heldAt.has(n) ? 'PENDING' : Date.now() < rfq.readyAt ? 'RUNNING' : rfq.stopped ? 'FAILED' : 'DONE', updatedAt: new Date().toISOString() } })
+  }
+
+  const choice = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/rfq-target-choices$/)
+  const ack = url.pathname.match(/^\/api\/v1\/eval-runs\/run-(\d+)\/fallback-review\/acknowledge$/)
+  if ((choice || ack) && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    await wait(300)
+    const n = Number((choice ?? ack)![1])
+    if (ack) {
+      if (!acked.has(n)) acked.set(n, new Date().toISOString())
+      return json(200, { data: { evalRunId: `run-${n}`, fallbackAckBy: me.empNo, fallbackAckAt: acked.get(n) } })
+    }
+    const { vendorId, action, evalCandidateId } = await readJson(req) as { vendorId: number; action: string; evalCandidateId?: string }
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+    const run = runOf(n)
+    if (action === 'SELECTED' && (run?.status !== 'DONE' || !run.vendors.some((v) => v.vendorId === vendorId && v.evalCandidateId === evalCandidateId))) return fail('VENDOR_NOT_ELIGIBLE', '추천 결과에 표시된 업체만 선택할 수 있습니다.')
+    if (action === 'SELECTED' && run?.isFallbackModel && !run.fallbackAckAt) return fail('FALLBACK_ACK_REQUIRED', '먼저 재확인해 주세요.')
+    // PR-2026-1002의 넷째는 저장 장애
+    if (n === 1002 && vendorId === 4) return fail('ERP_UNAVAILABLE', '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+    const chosen = targets.get(n) ?? new Set<number>()
+    targets.set(n, chosen)
+    if (action === 'REMOVED') chosen.delete(vendorId)
+    else if (!rfqOf(n).made.has(vendorId)) chosen.add(vendorId)
+    return json(200, { data: { rfqVendorId: randomUUID(), selectedVendorIds: [...chosen] } })
   }
 
   switch (`${req.method} ${url.pathname}`) {

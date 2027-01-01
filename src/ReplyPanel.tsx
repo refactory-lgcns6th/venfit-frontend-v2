@@ -57,7 +57,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
   }, [rfqId, rfqVendorId, changes, tries])
 
   const reread = () => {
-    top.current?.focus({ preventScroll: true }) // 누른 버튼이 사라짐
+    if (top.current?.parentElement!.contains(document.activeElement)) top.current.focus({ preventScroll: true }) // 누른 버튼이 사라짐. 그사이 채팅을 쓰고 있으면 그대로 둠
     setTries((n) => n + 1)
   }
 

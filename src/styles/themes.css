@@ -38,6 +38,7 @@
   --side-dot: #A9C2EC;
   --avatar-bg: #DDE8FA; --avatar-ink: #263B58;
 }
+[data-theme~="team"] .card.linked { border-color: var(--accent-line); }
 [data-theme~="team"] .avatar { background: var(--avatar-bg); color: var(--avatar-ink); }
 
 /* 라이트 */

@@ -297,7 +297,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
               <span className="ai-mark" aria-hidden="true" />
-              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" onClick={(e) => { failure.action!.run(); e.currentTarget.closest('main')!.querySelector('textarea')!.focus() }}>{failure.action.label}</button>}</div>
+              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { failure.action!.run(); e.currentTarget.closest('main')!.querySelector('textarea')!.focus() }}>{failure.action.label}</button>}</div>
             </div>
           )}
         </div>

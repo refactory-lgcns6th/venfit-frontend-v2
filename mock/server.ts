@@ -1,6 +1,6 @@
 // 백엔드가 준비되기 전에 화면을 확인하는 가짜 응답. 모양은 API 명세 v0.6을 따름. 이미지에는 들어가지 않음
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
-// 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
+// 대화에서 '끊김', '답변 유실', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
@@ -331,7 +331,7 @@ createServer(async (req, res) => {
       }
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
-        if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }
+        if (/끊김|답변 유실/.test(text) && i === 4) { if (!text.includes('답변 유실')) say('ASSISTANT', answer); return res.end() }
         event('message.delta', { text: part })
         await wait(40)
       }

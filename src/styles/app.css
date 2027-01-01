@@ -175,11 +175,11 @@ button.todo-row:hover { background: var(--bg); }
 .alerts .read, .alerts .read b { font-weight: 400; color: var(--muted); }
 .alerts p { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .alerts .btn { flex: none; margin-top: 12px; }
-.alerts :focus-visible { outline-color: var(--accent); }
+.alerts :focus-visible, .toasts :focus-visible { outline-color: var(--accent); }
 .alerts li :focus-visible { outline-offset: -2px; }
 .toasts { position: fixed; top: 16px; right: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; }
 .toast { display: flex; align-items: center; gap: 12px; width: min(320px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--muted); font-size: 13px; text-align: left; box-shadow: var(--shadow-float); animation: slide 320ms var(--ease) backwards; }
-.toast .ai-mark { flex: none; }
+.toast .ai-mark { flex: none; background-image: var(--m-completed); }
 .toast > span:last-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 @keyframes slide { from { opacity: 0; transform: translateX(24px); } }
 /* 카드 */
@@ -221,7 +221,7 @@ p + .card, .card + .card { margin-top: 14px; }
 .item { gap: 10px; align-items: flex-start; font-size: 14px; }
 .item:focus, .act:focus { outline: none; }
 .item > .kv, .item form { width: 100%; }
-.card .item .btn { margin: 0; }
+.card .item > .btn, .card .item form .btn { margin: 0; }
 .item form { display: flex; flex-wrap: wrap; gap: 10px 8px; }
 .item form .note { width: 100%; }
 .field { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -297,9 +297,9 @@ tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-spa
 @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
 
 /* 마스코트. 모드마다 색이 다름 */
-:root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); }
-:root[data-theme~="light"] { --m-idle: url(../assets/mascot/light-idle.svg); --m-working: url(../assets/mascot/light-working.svg); --m-error: url(../assets/mascot/light-error.svg); }
-:root[data-theme~="dark"] { --m-idle: url(../assets/mascot/dark-idle.svg); --m-working: url(../assets/mascot/dark-working.svg); --m-error: url(../assets/mascot/dark-error.svg); }
+:root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); --m-completed: url(../assets/mascot/default-completed.svg); }
+:root[data-theme~="light"] { --m-idle: url(../assets/mascot/light-idle.svg); --m-working: url(../assets/mascot/light-working.svg); --m-error: url(../assets/mascot/light-error.svg); --m-completed: url(../assets/mascot/light-completed.svg); }
+:root[data-theme~="dark"] { --m-idle: url(../assets/mascot/dark-idle.svg); --m-working: url(../assets/mascot/dark-working.svg); --m-error: url(../assets/mascot/dark-error.svg); --m-completed: url(../assets/mascot/dark-completed.svg); }
 .ai-mark { position: relative; display: block; width: 32px; height: 32px; background: var(--m-idle) center / contain no-repeat; }
 .hello .ai-mark { margin-bottom: 14px; }
 .msg-ai.working .ai-mark { background-image: var(--m-working); }

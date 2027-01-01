@@ -1,3 +1,5 @@
+import type { Conversation } from './api.ts'
+
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
@@ -143,4 +145,11 @@ export function editOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>, typ
     body[name] = read(value)
   }
   return { body }
+}
+
+// 대화를 다시 불러온 뒤의 줄. 대화에는 초안 번호가 없어, 이 화면에서 본 초안을 마지막 답변에 다시 이음. 답변이 저장되지 않았으면 맨 아래에 따로 보임
+export function relink(messages: Conversation['messages'], drafts: string[]) {
+  const answered = messages.findLast((m) => m.role === 'ASSISTANT')
+  const lines = messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' as const : 'venfit' as const, text: m.content, drafts: m === answered ? drafts : undefined }))
+  return answered || !drafts.length ? lines : [...lines, { id: 'drafts', from: 'venfit' as const, text: '', drafts }]
 }

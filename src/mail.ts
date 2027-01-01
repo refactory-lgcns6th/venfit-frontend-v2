@@ -23,7 +23,7 @@ export type Mail = {
 }
 
 // U-117의 발송 이력
-export type Send = { executionId: string; approvalId: string; status: string; externalRef: string | null; startedAt: string }
+export type Send = { executionId: string; requestKey: string; approvalId: string; status: string; externalRef: string | null; startedAt: string }
 
 // 고치는 중인 값. base는 고치기 시작한 판
 export type Edit = { base: string | null; to: string; subject: string; body: string }
@@ -76,6 +76,8 @@ export function keyFor(keys: Map<string, string>, about: string) {
 export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
 // 나가지 않은 것이 확실해 다음 승인을 새 요청으로 보내도 됨. 키가 충돌하거나 장애(503)면 앞 요청의 결과를 모르므로 키를 바꾸지 않음
 export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && e.code !== 'IDEMPOTENCY_CONFLICT' && !/_UNAVAILABLE$/.test(e.code)
+// 읽은 이력이 지금 키로 보낸 것이고 나가지 않았음. 다른 키의 이력이면 지금 키의 결과는 아직 모름. 백엔드는 키의 붙임표를 떼고 저장함
+export const failedWith = ({ requestKey, status }: Pick<Send, 'requestKey' | 'status'>, key?: string) => notSent(status) && requestKey.replaceAll('-', '') === key?.replaceAll('-', '')
 export const isEnded = ({ code, details }: Pick<ApiError, 'code' | 'details'>) => code === 'ERP_NOT_READY' && details.includes('CLOSED')
 export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => unsure(e) ? '승인이 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.'
   : isEnded(e) ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'

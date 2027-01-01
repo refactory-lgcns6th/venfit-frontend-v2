@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
-import { checkedOf, editOf, isEnded, isSaved, keyFor, noticeOf, notSent, refusedOf, renewable, sentOf, unsure, type Edit, type Mail, type Send } from './mail'
+import { checkedOf, editOf, failedWith, isEnded, isSaved, keyFor, noticeOf, notSent, refusedOf, renewable, sentOf, unsure, type Edit, type Mail, type Send } from './mail'
 import { Panel } from './Panel'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
@@ -24,7 +24,6 @@ type Props = {
 type Said = { text: string; error?: boolean; revoking?: boolean }
 
 const keys = new Map<string, string>() // 승인의 요청 키. 응답을 못 받고 떠났다 와서 다시 눌러도 한 번만 나가게 화면 밖에 둠
-const renewed = new Set<string>() // 이미 새 요청 키를 쓰게 한 실패 이력. 뒤이은 승인의 응답을 못 받았을 때 또 바꾸지 않게 함
 const ended = new Set<string>() // ERP에서 종결돼 다시 승인할 수 없는 초안. 메일 조회로는 알 수 없어 떠났다 와도 남게 함
 
 // 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
@@ -42,6 +41,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
   const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; path?: string; go: (reason: string) => void }>() // path가 있으면 그 이름으로 남겨 둔 사유도 받음
   const [reason, setReason] = useState('')
   const { box, live } = useResult<HTMLElement>(!onlyPanel && said)
+  const top = useRef<HTMLDivElement>(null) // 패널의 제목 줄
   const veiled = useRef(false) // 표도 가리게 했음. 다시 보이면 표도 다시 읽음
   const id = useId()
 
@@ -53,6 +53,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
 
   useEffect(() => {
     const stop = new AbortController()
+    if (document.activeElement?.matches('.panel-body > .btn')) top.current?.focus({ preventScroll: true }) // 다시 조회하는 동안 버튼이 사라짐
     setState('loading')
     const failed = (e: ApiError) => {
       if (stop.signal.aborted) return
@@ -65,9 +66,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
       api<Send[]>('GET', `/executions?${query}`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) }).then(
         ([last]) => {
           setSend(last ?? (noticeOf(m).waiting ? 'failed' : undefined))
-          if (!last || !notSent(last.status) || renewed.has(last.executionId)) return
-          renewed.add(last.executionId)
-          keys.delete(keyOf(m)) // 다음 승인은 새 요청임
+          if (last && failedWith(last, keys.get(keyOf(m)))) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
         },
         (e: ApiError) => { if (failed(e)) setSend('failed') },
       )
@@ -199,10 +198,10 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
     setTries((n) => n + 1)
   }
   const problem = state === 'failed' && <p className="err">{gone?.text ?? (mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.')}</p>
-  const title = `${name} 견적요청 메일`
+  const title = `${name} 견적요청 메일${mail?.payloadHash ? ` v${mail.versionNo}` : ''}`
   const full = opened && (
     <Panel title="메일 전문" onClose={onClose}>
-      <div className="panel-sum"><b>{name}{mail?.payloadHash && ` · v${mail.versionNo}`}</b>{notice && <span>{notice.status} · 받는 사람 {mail.to.join(', ') || '없음'}</span>}</div>
+      <div className="panel-sum" ref={top} tabIndex={-1}><b>{name}{mail?.payloadHash && ` · v${mail.versionNo}`}</b>{notice && <span>{notice.status} · 받는 사람 {mail.to.join(', ') || '없음'}</span>}</div>
       <div role="status" className="panel-state">{state === 'loading' && !mail && <p className="muted">메일을 불러오고 있어요.</p>}{problem}</div>
       {onlyPanel && again && <button type="button" className="btn btn-sec" disabled={locked} onClick={reread}>다시 확인</button>}
       {mail?.payloadHash && <div className="doc"><p><b>{mail.subject}</b></p><p>{mail.body}</p></div>}

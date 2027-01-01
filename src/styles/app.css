@@ -123,7 +123,7 @@ a { color: inherit; text-decoration: none; }
 .col { width: 100%; max-width: 780px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 22px; }
 .top { display: flex; align-items: center; flex: none; height: 56px; padding: 0 22px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .top h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.thread { position: relative; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .home { gap: 34px; padding-top: 56px; }
 .hello h2 { margin: 0 0 6px; font-size: 28px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.3; color: var(--ink-2); }
 .hello b { font-weight: 700; color: var(--ink); }
@@ -189,7 +189,7 @@ tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-spa
 .panel-head { display: flex; flex: none; align-items: center; gap: 8px; height: 56px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .panel-head .btn { margin-left: auto; }
-.panel-body { display: flex; flex: 1; flex-direction: column; gap: 18px; padding: 18px 20px 28px; overflow-y: auto; scrollbar-width: thin; }
+.panel-body { position: relative; /* 안의 .sr이 화면 전체를 늘리지 않게 함 */ display: flex; flex: 1; flex-direction: column; gap: 18px; padding: 18px 20px 28px; overflow-y: auto; scrollbar-width: thin; }
 .panel-body > * { flex: none; }
 .panel-body p { margin: 0; font-size: 14px; }
 .panel-body .muted { font-size: 13px; color: var(--muted); }

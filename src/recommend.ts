@@ -29,7 +29,7 @@ export type Evidence = {
 export type Run = {
   evalRunId: string
   trigger: string
-  criteria: { criterionKey: string; text?: string; metaCode?: string }[]
+  criteria: { criterionKey: string; criterionSource: string; isRequired: boolean; text?: string; metaCode?: string | null; isAmbiguous?: boolean }[]
   status: string
   result: 'RECOMMENDED' | 'NONE' | 'LOOKUP_FAILED' | null
   noneReason: string | null
@@ -77,11 +77,24 @@ export function shownOf(runs: Run[], now?: Run | null): Run | null {
   const latest = runs[0] ?? null
   if (!latest || !(latest.trigger in WORK) || renewed(latest)) return latest
   const before = runs.slice(1).find(normal) ?? (now && normal(now) ? now : undefined)
-  return before ? { ...before, next: { by: latest.trigger, stopped: ended(latest) && haltedOf(latest) } } : latest
+  if (before) return { ...before, next: { by: latest.trigger, stopped: ended(latest) && haltedOf(latest) } }
+  // 정상 완료한 추천이 없으면 등록 때의 조건에서 다시 시작함. 뺄 수 있는 것은 담당자가 추가한 조건뿐이라, 실패한 실행에서 그것만 빼면 등록 때의 조건임
+  return broken(latest) ? { ...latest, criteria: latest.criteria.filter((c) => c.criterionSource !== 'BUYER_ADDED') } : latest
 }
 
 // 추천이 0곳이어도 조사할 수 있음. 후보가 아예 없으면 조사할 업체가 없음
 export const diggable = (run: Run) => run.next?.stopped !== false && (run.status === 'DONE' ? run.result !== 'LOOKUP_FAILED' && run.noneReason !== 'NO_CANDIDATE' : run.trigger === DIG && ended(run))
+
+// 마지막으로 정상 완료한 추천의 조건에 더하고 뺌. 없으면 등록 때의 조건에서 시작함. 조건 문구를 주지 않는 백엔드는 재추천도 받지 못함
+export const rerunnable = (run: Run) => run.next?.stopped !== false && ended(run) && run.criteria.some((c) => c.text)
+
+// 앞선 추천과 달라진 조건과 업체. 문구가 없는 조건은 넣은 곳으로 부름. 지금 표의 순서대로 놓고, 지금 없는 업체는 뒤에 둠
+export function changesOf(before: Run, now: Run) {
+  const only = (a: Run, b: Run) => a.criteria.filter((c) => !b.criteria.some((x) => x.criterionKey === c.criterionKey)).map((c) => ({ ...c, name: c.text || SOURCE[c.criterionSource] || '조건' }))
+  const find = (run: Run, id: number) => run.vendors.find((v) => v.vendorId === id)
+  const all = [...now.vendors, ...before.vendors.filter((v) => !find(now, v.vendorId))]
+  return { added: only(now, before), removed: only(before, now), vendors: all.map(({ vendorId, vendorName }) => ({ vendorId, vendorName, before: find(before, vendorId), now: find(now, vendorId) })) }
+}
 
 // 표 위에 보일 안내. wait면 다시 확인하면 달라질 수 있음
 export function stateOf(run?: Run, onHold = false): { text: string; wait?: true } | undefined {
@@ -137,7 +150,7 @@ export function judgedOf({ judgments }: Vendor) {
 export const ERP: Record<string, string> = { TRADABLE: '거래 가능', RESTRICTED: '거래 제한', UNREGISTERED: 'ERP 미등록', LOOKUP_FAILED: '조회 실패' }
 export const SPEC_RESULT = { MATCH: ['일치', 'ok'], MISMATCH: ['불일치', 'risk'], UNKNOWN: ['미확인', 'unk'] }
 const VERDICT = { MET: ['충족', 'ok'], UNMET: ['미충족', 'risk'], UNKNOWN: ['미확인', 'unk'] }
-const SOURCE: Record<string, string> = { BASE: '기본 조건', CUSTOMER_ITEM: '회사 관리 조건', PR_EXTRA: '이번 요청 조건', BUYER_ADDED: '담당자가 추가한 조건' }
+export const SOURCE: Record<string, string> = { BASE: '기본 조건', CUSTOMER_ITEM: '회사 관리 조건', PR_EXTRA: '이번 요청 조건', BUYER_ADDED: '담당자가 추가한 조건' }
 const UNKNOWN: Record<string, string> = {
   NOT_TRIED: '아직 찾아보지 않음', NO_RESULT: '찾아봤지만 자료가 없음', ACCESS_BLOCKED: '자료에 접근할 수 없음', AMBIGUOUS: '자료만으로 판단하기 어려움',
   SEARCH_ERROR: '찾는 중 오류가 남', CONFLICT: '자료끼리 내용이 다름', LIMIT_REACHED: '정해진 탐색 한도에 닿음', GRAPH_UNAVAILABLE: '스펙을 대조하지 못함',
@@ -202,6 +215,30 @@ export const digRefusedOf = ({ code, message }: { code: unknown; message: string
     : code === 'RECOMMENDATION_IN_PROGRESS' ? { text: '이미 추천하거나 조사하고 있어요. 잠시 뒤 다시 확인해 주세요.', recheck: true }
     : code === 'BUYER_HOLD' ? { text: '보류 중인 업무라 조사하지 않았어요. 재개한 뒤 다시 요청해 주세요.' }
     : { text: code === 'METADATA_LIMIT_REACHED' ? DIG_LIMIT : message }
+
+// 다시 추천해 달라고 하지 못한 이유
+export const rerunRefusedOf = (e: { code: unknown; message: string }) => {
+  const why = findingOf(e)
+  if (e.code === 'RECOMMENDATION_IN_PROGRESS') return { ...why, text: '앞선 추천이나 조사가 끝나지 않아 다시 추천하지 않았어요. 적어 둔 조건은 남아 있으니 끝난 뒤 다시 요청해 주세요.' }
+  return why.lost ? { ...why, text: '다시 추천해 달라는 요청이 전해졌는지 확인하지 못했어요.' } : why
+}
+
+export type Conditions = { rows: { text: string; isRequired: boolean }[]; removes: string[] }
+
+// U-044의 본문. 바꾼 것이 없으면 보내지 않음
+export function rerunBodyOf({ rows, removes }: Conditions) {
+  const conditions = rows.map((r) => ({ ...r, text: r.text.trim() })).filter((r) => r.text)
+  return conditions.length || removes.length ? { conditions, removeCriterionKeys: removes } : undefined
+}
+
+// 남겨 둔 것 가운데 이미 반영된 조건은 다시 보내지 않게 뺌
+export function unsentConditions(saved: string, criteria: Run['criteria']): Conditions {
+  const { rows, removes }: Conditions = saved ? JSON.parse(saved) : { rows: [], removes: [] }
+  return {
+    rows: rows.filter((r) => r.text.trim() && !criteria.some((c) => c.criterionSource === 'BUYER_ADDED' && c.text === r.text.trim() && c.isRequired === r.isRequired)),
+    removes: removes.filter((key) => criteria.some((c) => c.criterionKey === key)),
+  }
+}
 
 export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
 

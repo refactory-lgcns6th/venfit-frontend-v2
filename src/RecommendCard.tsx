@@ -1,13 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
+import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
-import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
+import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { rejectedOf, underway, written, type Rfq } from './rfq'
 import { forget, RfqForm } from './RfqForm'
+import { RunCompare } from './RunCompare'
 import { useTask, type Stuck } from './useTask'
 
 type Props = {
+  empNo: string
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -28,8 +31,9 @@ const queues = new Map<string, Promise<void>>()
 const seen = new Map<string, Run>()
 
 // U-040
-export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onStay, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
+  const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
   const [busy, setBusy] = useState(false) // 눌러서 다시 읽는 중. 저절로 읽을 때 버튼을 끄면 초점을 잃음
@@ -69,6 +73,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
           const next = shownOf(runs, now ?? seen.get(lineId))
           return stale && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next // 그 밖에는 서버가 확인을 되돌린 것도 따름
         })
+        setPrior(runs[0] && renewed(runs[0]) ? runs[1] : undefined)
         if (!stale) setSelected(selectedVendorIds)
         setFailed(false)
         setHidden(undefined)
@@ -195,7 +200,16 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
     onEnd: (done) => { setFresh(done && DIG); reload() },
     onSignedOut, isHeld,
   })
-  const tasks = [draft, more, dig]
+  // U-044
+  const rerunPath = `${path}/recommendation/rerun`
+  const rerun = useTask<true>(rerunPath, {
+    unsure: '다시 추천했는지 확인하지 못했어요.',
+    halted: WORK[RERUN].halted,
+    refusedOf: rerunRefusedOf,
+    onEnd: (done) => { setFresh(done && RERUN); reload() },
+    onSignedOut, isHeld,
+  })
+  const tasks = [draft, more, dig, rerun]
   const paused = tasks.some((t) => t.stuck?.paused)
   useEffect(() => { if (paused) reload() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
   useEffect(() => { for (const t of tasks) if (t.stuck?.taken || (t.stuck?.paused && holding?.on === false)) t.recheck() }, [holding]) // 재개했거나, 이어받은 작업의 결과가 표에 나왔을 수 있음
@@ -214,7 +228,16 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
     setFound(undefined)
     setFresh(undefined)
     more.recheck() // 앞서 실패한 안내를 지움
+    rerun.recheck()
     dig.start({ targets }, true)
+  }
+  const recommendAgain = (body: unknown) => {
+    begin()
+    setFound(undefined)
+    setFresh(undefined)
+    more.recheck()
+    if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 다시 추천해도 조사 횟수는 돌아오지 않음
+    rerun.start(body, true)
   }
   const recheck = () => {
     begin()
@@ -230,8 +253,9 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const keyOf = (v: Vendor) => `evidence-${v.vendorId}`
   const shown = vendors.find((v) => keyOf(v) === panel)
   useEffect(() => { if (panel?.startsWith('evidence-') && !shown) onPanel() }, [panel, shown]) // 업체가 표에서 빠졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
+  const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined, held)
-  const state = (closed && outcome?.wait) || (dig.task && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
+  const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const sent = underway(rfq)
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const blocked = !!run && needsAck(run)
@@ -246,10 +270,12 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const onTrack = ({ stuck }: { stuck?: Stuck }) => !stuck || (held && stuck.paused) // 진행 중이거나 보류해서 기다림
   const added = found && run?.evalRunId === found.evalRunId ? vendors.length - found.before : undefined
   const late = added === 0 && !!run?.hasMore && !failed && !reading
-  const working = closed ? undefined : dig.task ? DIG : run?.next?.stopped === false ? run.next.by : undefined
+  const working = closed ? undefined : dig.task ? DIG : rerun.task ? RERUN : run?.next?.stopped === false ? run.next.by : undefined
+  const doing = working === DIG ? dig : rerun // 다른 화면에서 요청한 일이라 거절됐으면 그 일도 함께 알림
   const able = !!run && !failed && !readOnly && !closed && !working && !more.task
   const canFind = able && choosable(run) && run.hasMore && !more.stuck?.recheck && !late
   const canDig = able && diggable(run) && dig.stuck?.text !== DIG_LIMIT
+  const canRerun = able && rerunnable(run)
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
     pickable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
@@ -260,18 +286,19 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
     more.task && onTrack(more) && !state && !closed && `${held ? '보류 중이에요. 재개하면 추가 후보를 이어서 찾아요.' : '추가 후보를 찾고 있어요.'} 지금까지 추천한 업체는 그대로 있어요.`,
     !!added && added > 0 && `${added}곳을 더 찾았어요.`,
     late && '찾은 업체가 아직 표에 나오지 않았어요.',
-    working && (working !== DIG || onTrack(dig) || dig.stuck?.refused) && !state?.wait && `${WORK[working][held ? 'held' : 'running']}${run?.status === 'DONE' && !broken(run) ? ' 지금 추천 결과는 그대로 있어요.' : ''}`,
+    working && (onTrack(doing) || doing.stuck?.refused) && !state?.wait && `${WORK[working][held ? 'held' : 'running']}${run?.status === 'DONE' && !broken(run) ? ' 지금 추천 결과는 그대로 있어요.' : ''}`,
     dig.task && !closed && dig.callsLeft !== undefined && `조사를 요청할 때 남은 횟수는 ${dig.callsLeft}번이에요.`,
+    rerun.task && !closed && rerun.callsLeft === 0 && '조사 횟수를 모두 써서 지금까지 확인한 근거로만 다시 추천해요.',
     fresh && run?.trigger === fresh && renewed(run) && !reading && !failed && WORK[fresh].done,
-    run?.next?.stopped && !dig.task && `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.`,
+    run?.next?.stopped && !asking && `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.`,
   ].filter((text) => typeof text === 'string' && text !== '') as string[]
   const wrong = hidden ? [] : [
     ...pickable ? refused : [],
     ...[draft, more].flatMap((t) => t.stuck && !onTrack(t) ? [t.stuck.text] : []),
-    ...dig.stuck && !(held && dig.stuck.paused) && (dig.stuck.text !== WORK[DIG].halted || working === DIG) ? [dig.stuck.text] : [],
+    ...[{ by: DIG, job: dig }, { by: RERUN, job: rerun }].flatMap(({ by, job }) => job.stuck && !onTrack(job) && (job.stuck.text !== WORK[by].halted || working === by) ? [job.stuck.text] : []),
     ...rfqFailed ? [`견적요청 상태를 불러오지 못했어요.${pickable && chosen.length ? ' 확인한 뒤에 초안을 만들 수 있어요.' : ''}`] : [],
   ]
-  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || tasks.some((t) => t.stuck?.recheck) || (working && !dig.task) || late || unseen
+  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || tasks.some((t) => t.stuck?.recheck) || (working && !asking) || late || unseen
   const excluded = run && excludedOf(run)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && `대체 모델이 만든 결과예요. ${blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}`,
@@ -288,6 +315,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
         {failed && <p className="err">{run === undefined ? '추천 결과를 불러오지 못했어요.' : '최신 추천 결과를 불러오지 못했어요.'}</p>}
         {closed && !hidden && <p>{closed}</p>}
         {state && <p>{state.text}</p>}
+        {run?.criteria.filter((c) => c.isAmbiguous && c.text).map((c) => <p key={c.criterionKey}>“{c.text}”: 이 조건은 모든 업체에서 판단하지 못했어요.{!readOnly && !closed && ' 더 구체적으로 써 주세요.'}</p>)}
       </div>
       {vendors.length > 0 && (
         <div className="tbl-wrap">
@@ -329,6 +357,8 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
           }}>대상에서 빼기</button></p>
         ))}</div>
       )}
+      {prior && run && renewed(run) && <RunCompare key={`${run.evalRunId} 비교`} before={prior} now={run} chosen={[...selected, ...sent.map((v) => v.vendorId)]} onStay={onStay} />}
+      {run?.criteria.some((c) => c.text) && <ConditionSection key={`${run.evalRunId} ${broken(run)}`} /* 실패하면 조건이 등록 때로 돌아가 쓰던 글을 다시 읽음 */ empNo={empNo} target={rerunPath} run={run} busy={reading} onStay={onStay} onSubmit={canRerun ? recommendAgain : undefined} />}
       {form && <RfqForm id={formId} lineId={lineId} rfq={rfq!} vendorIds={chosen} locked={reading || !!pending.length} onSubmit={(body) => { begin(); setDrafted(undefined); draft.start(body, chosen) }} />}
       {(pickable || again || canDig || said.length > 0 || wrong.length > 0) && (
         <div className="card-foot">

@@ -3,10 +3,10 @@ import { api, goneOf, requestIdOf, type ApiError, type Gone } from './api'
 import { Panel } from './Panel'
 import { usageOf, type Usage } from './usage'
 
-type Props = { prNo: string; lineId: string; onClose: () => void; onSignedOut: () => void }
+type Props = { prNo: string; lineId: string; changes: number; onClose: () => void; onSignedOut: () => void }
 
 // U-112. 구매요청 전체에서 쓴 AI 사용량과 한도
-export function UsagePanel({ prNo, lineId, onClose, onSignedOut }: Props) {
+export function UsagePanel({ prNo, lineId, changes, onClose, onSignedOut }: Props) {
   const [usage, setUsage] = useState<Usage>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -33,7 +33,7 @@ export function UsagePanel({ prNo, lineId, onClose, onSignedOut }: Props) {
       },
     )
     return () => stop.abort()
-  }, [prNo, tries])
+  }, [prNo, changes, tries]) // 답변을 받으면 사용량이 늘었을 수 있음
 
   const { stop, total, searched, models } = usage ? usageOf(usage, lineId) : {}
   return (
@@ -41,7 +41,7 @@ export function UsagePanel({ prNo, lineId, onClose, onSignedOut }: Props) {
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{total ?? prNo}</b>{total && <span>{prNo}의 모든 품목을 더한 비용</span>}</div>
       <div role="status" className="panel-state">
         {state === 'loading' && !usage && <p className="muted">AI 사용량을 불러오고 있어요.</p>}
-        {state === 'failed' && <p className="err">{gone?.text ?? 'AI 사용량을 불러오지 못했어요.'}</p>}
+        {state === 'failed' && <p className="err">{gone?.text ?? (usage ? '최신 AI 사용량을 불러오지 못했어요.' : 'AI 사용량을 불러오지 못했어요.')}</p>}
         {stop && <p className="err">{stop}</p>}
         {models?.length === 0 && <p className="muted">아직 AI를 쓰지 않았어요.</p>}
       </div>

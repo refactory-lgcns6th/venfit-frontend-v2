@@ -182,7 +182,7 @@ export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEn
         {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
       </header>
-      {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
+      {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <Home name={me.displayName} text={GREETING[channel]} />}

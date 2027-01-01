@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, goneOf, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, goneOf, loginUrl, requestIdOf, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
 afterEach(() => mock.restoreAll())
+
+test('ERP 번호가 똑같은 구매요청만 고르고 일부만 조회했으면 없다고 하지 않음', async () => {
+  const find = (body: object) => {
+    reply(200, JSON.stringify(body))
+    return requestIdOf('1001', new AbortController().signal)
+  }
+  const other = { purchaseRequestId: 'r1', erpPrNo: '10010' }
+  assert.equal(await find({ data: [other, { purchaseRequestId: 'r2', erpPrNo: '1001' }] }), 'r2')
+  mock.restoreAll()
+  await assert.rejects(find({ data: [other] }), { code: 'NOT_FOUND' })
+  mock.restoreAll()
+  await assert.rejects(find({ data: [], meta: { partial: true } }), { code: 'UNKNOWN' })
+})
 
 test('성공하면 data만 돌려줌', async () => {
   reply(200, '{"data":{"empNo":"E1"}}')

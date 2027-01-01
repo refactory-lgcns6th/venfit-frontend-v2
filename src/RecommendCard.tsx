@@ -58,7 +58,7 @@ export function RecommendCard({ lineId, changes, onStay, onSignedOut }: Props) {
   const vendors = run?.vendors ?? []
   const state = run === undefined ? undefined : stateOf(run ?? undefined)
   const excluded = run && excludedOf(run)
-  const next = run?.next && (run.next.stopped ? `${WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
+  const next = run?.next && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && '대체 모델이 만든 결과예요. 추천 이유를 한 번 더 확인해 주세요.',
     excluded && `제외한 업체: ${excluded}`,

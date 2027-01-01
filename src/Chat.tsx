@@ -59,6 +59,7 @@ export function Chat({ me, channel, conversationId, onCreated, onSignedOut }: Pr
       if (signal.aborted) return
       const e = error as ApiError
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      setReads((n) => n + 1) // 볼 수 없게 된 대화면 카드도 다시 확인해 가림
       const { phase, text, again } = afterLoadError(e)
       setPhase(phase)
       setFailure({ text, action: again && { label: '다시 불러오기', run: load } })

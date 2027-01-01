@@ -55,7 +55,18 @@ test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 
 test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 줌', () => {
   const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger: 'ADDED_CONDITION', result: null, vendors: [], ...change })
   assert.deepEqual(shownOf([again({ status: 'EVALUATING' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: false })
-  assert.deepEqual(shownOf([again({ status: 'FAILED' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: true })
+  assert.deepEqual(shownOf([again({ status: 'FAILED' }), run()])!.next, { by: 'ADDED_CONDITION', stopped: '바꾼 조건으로 다시 추천하지 못했어요.' })
   assert.equal(shownOf([again({ status: 'DONE', result: 'NONE' }), run()])!.evalRunId, 'r2') // 추천이 0곳이어도 새 결과임
   assert.match(stateOf(again({ status: 'EVALUATING' }))!.text, /다시 추천하고/)
+})
+
+test('다시 평가하다 한도에 닿은 것과 조회하지 못한 것을 구분해 알림', () => {
+  for (const trigger of ['EVIDENCE_REQUEST', 'ADDED_CONDITION']) {
+    const again = (change: Partial<Run>) => run({ evalRunId: 'r2', trigger, result: null, vendors: [], ...change })
+    const why = (change: Partial<Run>) => shownOf([again(change), run()])!.next!.stopped
+    assert.match(String(why({ status: 'STOPPED' })), /^정해진 한도에 닿아 .*못했어요\.$/)
+    assert.match(String(why({ status: 'DONE', result: 'LOOKUP_FAILED' })), /^업체를 조회하지 못해 .*못했어요\.$/)
+    assert.doesNotMatch(String(why({ status: 'FAILED' })), /한도|조회/)
+    assert.match(stateOf(again({ status: 'STOPPED' }))!.text, /^정해진 한도에 닿아/) // 앞 추천이 없음
+  }
 })

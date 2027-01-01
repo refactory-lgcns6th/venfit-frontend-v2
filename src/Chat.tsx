@@ -1,10 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
+import { DraftCard } from './DraftCard'
+import { packKey, packShown, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
 import { afterLoadError, afterSendError } from './failure'
 import { BuyerHome, RequesterHome } from './FirstScreen'
 import { today } from './Home'
+import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
+import { EDITABLE, FINAL, statusNow } from './submit'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
@@ -16,7 +20,8 @@ const PROMISE: Record<Channel, string> = {
   BUYER: '메일 발송과 ERP 전송은 승인한 뒤에만 실행돼요.',
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; drafts?: string[]; choices?: Choice[] }
+type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
 
 type Props = {
@@ -36,6 +41,71 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
+  const versions = useRef(new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
+  const awaited = useRef(new Map<string, (d: Draft) => boolean>()) // 버전만으로는 최신인지 모를 때 초안이 갖춰야 할 것
+  const lastDraft = useRef<string>(undefined)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [unread, setUnread] = useState<Record<string, string | undefined>>({}) // 최신 내용을 불러오지 못한 초안의 오류 코드
+  const [veiled, setVeiled] = useState<Record<string, boolean>>({}) // 볼 수 없어 가린 초안. 읽힐 때까지 드러내지 않음
+  const [packs, setPacks] = useState<Record<string, Partial<Pack> | undefined>>({}) // 적던 포장당 수량. 손댄 칸만 담음
+  const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
+  const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
+  const [saving, setSaving] = useState(false)
+  const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
+  const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
+
+  // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
+  const readDraft = async (purchaseRequestId: string) => {
+    const d = await api<Draft>('GET', `/purchase-requests/${encodeURIComponent(purchaseRequestId)}/draft`, { signal: AbortSignal.timeout(10_000) }) // 카드의 버튼을 계속 잠가 두지 않게 함
+    versions.current.set(purchaseRequestId, Math.max(d.versionNo, versions.current.get(purchaseRequestId) ?? 0))
+    setDrafts((all) => all[purchaseRequestId]?.versionNo > d.versionNo ? all : { ...all, [purchaseRequestId]: d })
+    setUnread((all) => goneOf({ code: all[purchaseRequestId] ?? '' }, '') ? { ...all, [purchaseRequestId]: undefined } : all)
+    setVeiled((all) => ({ ...all, [purchaseRequestId]: false }))
+    return d
+  }
+
+  // 조회는 읽기 전용 DB에서 와서 방금 바뀐 내용보다 늦을 수 있음. 끝내 못 읽으면 오류 코드를 돌려줌
+  const latest = async (purchaseRequestId: string): Promise<Draft | string | undefined> => {
+    let last = 'OUTDATED'
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) await new Promise((r) => setTimeout(r, 1000))
+      if (left.current) return
+      try {
+        const d = await readDraft(purchaseRequestId)
+        if (d.versionNo >= versions.current.get(purchaseRequestId)! && awaited.current.get(purchaseRequestId)?.(d) !== false) {
+          awaited.current.delete(purchaseRequestId)
+          return d
+        }
+        last = 'OUTDATED'
+      } catch (e) {
+        const { code } = e as ApiError
+        if (code !== 'NOT_FOUND') return typeof code === 'string' ? code : 'UNKNOWN' // 시간 초과의 code는 숫자임
+        last = code // 방금 만든 초안은 아직 없다고 올 수 있어 몇 번 더 읽음
+      }
+    }
+    return last
+  }
+
+  const showDraft = async (purchaseRequestId: string, until?: (d: Draft) => boolean) => {
+    if (until) awaited.current.set(purchaseRequestId, until)
+    setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
+    setSettling((n) => n + 1)
+    const got = await latest(purchaseRequestId)
+    if (left.current) return
+    if (got === 'AUTH_REQUIRED') { onSignedOut(); return }
+    if (typeof got === 'string') setUnread((all) => ({ ...all, [purchaseRequestId]: got }))
+    if (typeof got === 'string' && goneOf({ code: got }, '')) setVeiled((all) => ({ ...all, [purchaseRequestId]: true }))
+    // 카드가 뜨면서 자리가 밀린 버튼을 잘못 누르지 않게, 눈에 들어올 때까지 잠가 둠
+    setTimeout(() => setSettling((n) => n - 1), 500)
+    return typeof got === 'string' ? undefined : got
+  }
+
+  const saved = (purchaseRequestId: string, lineId: string, saved: { versionNo: number; line?: Partial<DraftLine> }) => {
+    const before = versions.current.get(purchaseRequestId)!
+    versions.current.set(purchaseRequestId, saved.versionNo)
+    setDrafts((all) => all[purchaseRequestId] ? { ...all, [purchaseRequestId]: saveLine(all[purchaseRequestId], before, lineId, saved) } : all)
+    void showDraft(purchaseRequestId) // 응답에 없는 초안 상태(등록할 수 있는지)를 가져옴
+  }
 
   const start = () => {
     running.current?.abort()
@@ -50,7 +120,9 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     try {
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
-      setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
+      const answered = c.messages.findLast((m) => m.role === 'ASSISTANT')
+      // 대화에는 초안 번호가 없어, 이 화면에서 본 초안만 마지막 답변에 다시 이음
+      setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content, drafts: m === answered && lastDraft.current ? [lastDraft.current] : undefined })))
       setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
       setReads((n) => n + 1)
       setPhase(c.isReadOnly ? 'closed' : 'idle')
@@ -73,6 +145,11 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     const answerId = `${clientMessageId}-answer`
     let sent = false
     let completed = false
+    const changed = new Set<string>()
+    const answer = (change: (line: Line) => Line) => setLines((all) => {
+      const last = all.at(-1)!
+      return last.id === answerId ? [...all.slice(0, -1), change(last)] : [...all, change({ id: answerId, from: 'venfit', text: '' })]
+    })
     try {
       if (!id.current) {
         const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
@@ -83,10 +160,18 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       for await (const { type, data } of sendMessage(id.current, clientMessageId, text, signal, dropSending)) {
         sent = true
         if (type === 'message.delta') {
-          setLines((all) => {
-            const last = all.at(-1)!
-            return last.id === answerId ? [...all.slice(0, -1), { ...last, text: last.text + data.text }] : [...all, { id: answerId, from: 'venfit', text: String(data.text) }]
-          })
+          answer((l) => ({ ...l, text: l.text + data.text }))
+        } else if (type === 'draft.updated') {
+          const { purchaseRequestId, versionNo } = data as Draft
+          versions.current.set(purchaseRequestId, versionNo)
+          lastDraft.current = purchaseRequestId
+          changed.add(purchaseRequestId)
+          setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
+          answer((l) => ({ ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] }))
+        } else if (type === 'item.choice') {
+          // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
+          const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
+          answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
         } else if (type === 'turn.completed') {
           completed = true
           break // 서버가 연결을 늦게 닫아도 기다리지 않음
@@ -110,6 +195,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       setFailure({ text: why, action: again && (again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }) })
     } finally {
       onTurnEnd() // 끊기거나 다른 대화로 옮겨도 서버에는 글이 남음
+      for (const d of changed) void showDraft(d)
     }
   }
 
@@ -126,8 +212,10 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   }
 
   useEffect(() => {
+    left.current = false
     if (id.current) void load()
     return () => {
+      left.current = true
       running.current?.abort()
       dropSendingSoon()
     }
@@ -153,7 +241,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     anchor()
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
-  }, [lines, phase, failure])
+  }, [lines, phase, failure, drafts, unread])
   // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
   useEffect(() => {
     const t = thread.current!
@@ -161,6 +249,33 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     resized.observe(t)
     return () => resized.disconnect()
   }, [])
+
+  const draftLines: Record<string, DraftLine> = Object.fromEntries(Object.values(drafts).flatMap((d) => d.lines.map((l) => [l.purchaseRequestLineId, { ...l, purchaseRequestId: d.purchaseRequestId }])))
+  const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
+  const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
+  const locked = phase !== 'idle' || saving || settling > 0
+  const draftCard = (d: string) => (
+    <DraftCard
+      key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked}
+      edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))}
+      packOf={(line) => packShown(line, packs[packKey(line)], lastChoice.get(line.purchaseRequestLineId)?.items)}
+      onPack={(line, p) => setPacks((all) => ({ ...all, [packKey(line)]: p && { ...all[packKey(line)], ...p } }))}
+      onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving}
+      onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onTurnEnd() }} onSignedOut={onSignedOut}
+    />
+  )
+  const choiceCard = (c: Choice, i: number) => {
+    const line = draftLines[c.purchaseRequestLineId]
+    const d = line?.purchaseRequestId ?? c.purchaseRequestId ?? ''
+    const status = statusNow(drafts[d], seen[d])
+    return (
+      <ItemChoiceCard
+        key={i} choice={c} purchaseRequestId={d || undefined} line={line} stale={lastChoice.get(c.purchaseRequestLineId) !== c}
+        ended={FINAL.includes(status!)} waiting={![undefined, ...EDITABLE, ...FINAL].includes(status)} draft={upToDate(drafts[d], versions.current.get(d)!)}
+        locked={locked} versions={versions.current} readDraft={readDraft} onSaved={saved} onSaving={setSaving} onSignedOut={onSignedOut}
+      />
+    )
+  }
 
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
@@ -175,7 +290,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
           {waiting && <div className="msg-ai working enter"><span className="ai-mark" aria-hidden="true" /><p><span className="shimmer">요청을 읽는 중</span></p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
@@ -189,7 +304,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       {phase !== 'closed' && (
         <div className="dock">
           <div className="dock-in">
-            <Composer initial={unsentOf(me.empNo, conversationId)} onType={(text) => keepUnsent(me.empNo, id.current, text)} suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed'} onSend={ask} onStop={() => running.current?.abort('stop')} />
+            <Composer initial={unsentOf(me.empNo, conversationId)} onType={(text) => keepUnsent(me.empNo, id.current, text)} suggestions={fresh ? SUGGESTIONS[channel] : []} working={phase === 'working'} blocked={phase === 'loading' || phase === 'failed' || saving} onSend={ask} onStop={() => running.current?.abort('stop')} />
             {!(fresh && channel === 'BUYER') && <p className="dock-note">{PROMISE[channel]}</p>}
           </div>
         </div>

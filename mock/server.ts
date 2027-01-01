@@ -12,7 +12,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -67,6 +67,9 @@ const runOf = (n: number) => {
 }
 const searched = new Set<number>()
 
+type Line = { purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string; erpItemCode: string | null; lineStatus: string; requestedQty: string; requestedUom: string; erpQty?: string; erpUom?: string; missingFields: string[]; needsReconfirm: string[]; holdReason?: string; conversionEvidence?: unknown; specs?: unknown; requestedDeliveryDate?: string | null }
+type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Line[]; conflict?: boolean; similar?: boolean; stale?: number; broken?: boolean; submit?: string; cancel?: string; edit?: string; key?: string; erpPrNo?: string; rejectReason?: string; rejectedLines?: unknown[] }
+const drafts = new Map<string, Draft>() // 대화마다 초안 하나
 const lineIdsOf = (id: string) => id === 'line-1016' ? [id, `${id}-2`] : id.startsWith('line-') ? [id] : []
 
 // 품목 대화는 처음 열 때 만듦
@@ -132,6 +135,109 @@ createServer(async (req, res) => {
     return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
   }
 
+  const submit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(submit|submission|cancel)$/)
+  if (submit) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const draft = [...drafts.values()].find((d) => d.purchaseRequestId === submit[1])
+    if (!draft) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    if (submit[2] === 'submission') {
+      if (!['SUBMITTING', 'RESULT_WAIT', 'CORRECTION_WAIT', 'REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('NOT_FOUND', '제출한 구매요청이 없습니다.')
+      const { status, purchaseRequestId, erpPrNo = null, rejectReason = null, rejectedLines = [] } = draft
+      if (status === 'RESULT_WAIT') Object.assign(draft, { status: 'REGISTERED', erpPrNo: 'PR-2026-3001' }) // 다음 확인부터 등록됨
+      return json(200, { data: { status, purchaseRequestId, erpPrNo, erpDocStatus: null, lines: [], rejectReason, rejectedLines, lastCheckedAt: new Date().toISOString() } })
+    }
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (submit[2] === 'cancel') {
+      await wait(500)
+      const how = draft.cancel
+      draft.cancel = undefined
+      if (how === '취소 오류') return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.')
+      if (how === '이미 등록') { draft.status = 'REGISTERED'; draft.erpPrNo = 'PR-2026-3001' }
+      if (how === '취소 지연') draft.status = 'RESULT_WAIT'
+      if (draft.status === 'REGISTERED') return fail('ALREADY_REGISTERED', '이미 등록된 구매요청입니다.')
+      if (draft.status === 'RESULT_WAIT') return json(200, { data: { status: 'RESULT_WAIT', executionId: randomUUID() } })
+      draft.status = 'CANCELLED'
+      return how === '취소 유실' ? res.destroy() : json(200, { data: { status: 'CANCELLED' } })
+    }
+    const { confirmedVersionNo } = await readJson(req) as { confirmedVersionNo: number }
+    await wait(500)
+    if (draft.key !== req.headers['idempotency-key']) {
+      if (draft.status === 'REGISTERED') return fail('ALREADY_REGISTERED', '이미 등록된 구매요청입니다.')
+      if (draft.submit === '등록 차단') return fail('ERP_FORBIDDEN', 'ERP 쓰기 권한이 없습니다.')
+      if (draft.submit === '등록 누락') return json(422, { error: { code: 'MISSING_REQUIRED', message: '품목행의 필수 등록 정보를 확인해 주세요.', details: draft.lines.map((l) => ({ field: 'specs', lineId: l.purchaseRequestLineId })), traceId: 'mock' } })
+      if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
+      if (confirmedVersionNo !== draft.versionNo || !['CONFIRM_WAIT', 'CORRECTION_WAIT'].includes(draft.status)) return fail('VERSION_MISMATCH', '최신 구매요청 초안을 다시 확인해 주세요.')
+      draft.key = String(req.headers['idempotency-key'])
+      const how = draft.submit
+      draft.submit = undefined
+      draft.status = how === '등록 지연' ? 'RESULT_WAIT' : how === '등록 거절' || how === '등록 금지' ? 'CORRECTION_WAIT' : 'REGISTERED'
+      if (draft.status === 'REGISTERED') draft.erpPrNo = 'PR-2026-3001'
+      if (how === '등록 금지') draft.rejectReason = 'ERP 등록 권한이 없습니다.'
+      if (how === '등록 거절') {
+        draft.rejectReason = 'ERP가 응답하지 않아 처리하지 않았습니다.'
+        draft.rejectedLines = [{ purchaseRequestLineId: draft.lines[0].purchaseRequestLineId, reason: '사용이 중지된 품목코드' }]
+      }
+      if (how === '응답 유실') return res.destroy()
+      if (how === '등록 금지') return fail('ERP_FORBIDDEN', 'ERP 등록 권한이 없습니다.')
+    }
+    const talk = summaries.get([...drafts].find(([, d]) => d === draft)![0])
+    if (talk && draft.status === 'REGISTERED') Object.assign(talk, { linkStatus: 'LINKED', prNos: [draft.erpPrNo], items: draft.lines.map((l) => ({ itemCode: l.erpItemCode, itemName: l.itemName })) })
+    return json(202, { data: { executionId: randomUUID(), status: 'STARTED' } })
+  }
+
+  const edit = url.pathname.match(/^\/api\/v1\/purchase-requests\/([^/]+)\/(?:draft|lines\/([^/]+?)(\/item-selection)?)$/)
+  if (edit) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const draft = [...drafts.values()].find((d) => d.purchaseRequestId === edit[1])
+    if (!draft) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    if (req.method === 'GET' && !edit[2]) {
+      if (draft.broken) { draft.broken = false; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
+      return json(200, { data: draft.stale ? { ...draft, versionNo: draft.versionNo - draft.stale--, lines: [] } : draft })
+    }
+    const line = draft.lines.find((l) => l.purchaseRequestLineId === edit[2])
+    if (!(edit[3] ? ['POST'] : ['PATCH', 'DELETE']).includes(req.method!) || !line) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    const { itemCode, unregistered, candidatesChecked, manualConversion: manual, ...change } = req.method === 'DELETE' ? {} as never : await readJson(req) as { itemCode?: string; unregistered?: true; candidatesChecked?: boolean; manualConversion?: { quantityPerUnit: string; unit: string } } & Partial<Line>
+    await wait(300)
+    if (draft.conflict) { draft.versionNo += 1; draft.conflict = false }
+    if (['SUBMITTING', 'RESULT_WAIT', 'REGISTERED', 'CANCELLED'].includes(draft.status)) return fail('DRAFT_NOT_EDITABLE', '지금은 고칠 수 없는 구매요청입니다.')
+    if (req.headers['if-match'] !== String(draft.versionNo)) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.')
+    if (req.method === 'DELETE' && draft.lines.length === 1) return fail('LAST_LINE', '마지막 품목은 지울 수 없습니다. 초안을 취소해 주세요.')
+    if (draft.edit === '저장 오류') { draft.edit = undefined; return fail('ERP_UNAVAILABLE', '잠시 뒤 다시 시도해 주세요.') }
+    if (draft.edit === '저장 없음') { draft.edit = undefined; return fail('NOT_FOUND', '품목을 찾을 수 없습니다.') }
+    if (edit[3] && (!itemCode === !unregistered || (candidatesChecked !== undefined && !unregistered))) return fail('VALIDATION_FAILED', '품목코드와 미등록 중 하나만 보내 주세요.')
+    // 가짜 품목의 주문 단위는 모두 EA임
+    if (manual && (unregistered || line.requestedUom === 'EA' || manual.unit !== 'EA' || !/^\d+\.\d{3}$/.test(manual.quantityPerUnit) || !Number(manual.quantityPerUnit))) return fail('VALIDATION_FAILED', '포장당 수량과 단위를 확인해 주세요.')
+    if (unregistered && !candidatesChecked && draft.similar) return fail('ITEM_AMBIGUOUS', 'ERP에 비슷한 품목이 있습니다. 품목을 다시 선택해 주세요.')
+    draft.versionNo += 1
+    const settle = () => { draft.status = draft.lines.every((l) => l.erpItemCode && l.lineStatus !== 'QTY_HOLD' && !l.missingFields.length && !l.needsReconfirm.length) ? 'CONFIRM_WAIT' : 'ANSWER_WAIT' }
+    if (!edit[3]) {
+      if (req.method === 'DELETE') draft.lines = draft.lines.filter((l) => l !== line)
+      else {
+        const recount = 'requestedQty' in change || 'requestedUom' in change
+        Object.assign(line, change, { missingFields: line.missingFields.filter((f) => !(f in change)), needsReconfirm: line.needsReconfirm.filter((f) => !(f in change)) })
+        // 품목을 다시 골라야 새 수량으로 환산함
+        if (recount && line.erpItemCode) Object.assign(line, { lineStatus: 'NEEDS_ANSWER', holdReason: undefined, erpQty: null, erpUom: null, conversionEvidence: undefined, needsReconfirm: [...line.needsReconfirm.filter((f) => f !== 'erpItemCode'), 'erpItemCode'] })
+      }
+      settle()
+      if (draft.edit === '저장 유실') { draft.edit = undefined; return res.destroy() }
+      return json(200, { data: { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo, ...(req.method === 'PATCH' && { line, needsReconfirm: line.needsReconfirm }) } })
+    }
+    line.needsReconfirm = line.needsReconfirm.filter((f) => f !== 'erpItemCode')
+    // 단위가 EA가 아니면 포장당 수량을 받아야 환산함. 주문 수량은 정수만 받음
+    const total = Number(line.requestedQty) * Number(manual?.quantityPerUnit ?? 1)
+    const holdReason = unregistered ? undefined : line.requestedUom !== 'EA' && !manual ? 'CONVERSION_UNKNOWN' : Number.isInteger(total) ? undefined : 'INEXACT_CONVERSION'
+    const converted = !unregistered && !holdReason
+    Object.assign(line, {
+      erpItemCode: itemCode ?? null, holdReason, lineStatus: unregistered ? 'ITEM_UNREGISTERED' : holdReason ? 'QTY_HOLD' : line.missingFields.length || line.needsReconfirm.length ? 'NEEDS_ANSWER' : 'READY',
+      erpQty: converted ? total.toFixed(3) : undefined, erpUom: converted ? 'EA' : undefined,
+      conversionEvidence: converted ? { kind: manual ? 'REQUESTER_ANSWER' : 'ERP_PACK', itemCode, fromUnit: line.requestedUom, toUnit: 'EA', conversionFactor: manual?.quantityPerUnit ?? '1.000' } : undefined,
+    })
+    settle()
+    const { erpItemCode, lineStatus, erpQty, erpUom, conversionEvidence } = line
+    return json(200, { data: { versionNo: draft.versionNo, line: { erpItemCode, lineStatus, erpQty, erpUom, conversionEvidence, holdReason } } })
+  }
+
   const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)$/)
   if (pr && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -181,6 +287,28 @@ createServer(async (req, res) => {
       event('turn.started', { turnId })
       event('intent', { intentKind: 'GENERAL_QUESTION', toolInvocationAllowed: false })
       await wait(700)
+      const result = text.includes('후보 하나') ? 'SINGLE' : text.includes('후보') ? 'MULTIPLE' : text.includes('미등록') ? 'NONE' : text.includes('조회 실패') ? 'LOOKUP_FAILED' : text.includes('권한') ? 'FORBIDDEN' : null
+      if (result || /빠진|초안/.test(text)) {
+        if (drafts.get(id)?.status === 'CANCELLED') drafts.delete(id)
+        const draft: Draft = drafts.get(id) ?? { purchaseRequestId: randomUUID(), versionNo: 0, status: 'ANSWER_WAIT', lines: ['육각볼트 M8', '볼베어링 6204'].map((itemName, i) => ({ purchaseRequestLineId: randomUUID(), lineNo: i + 1, rawText: `${itemName} 200개`, itemName, erpItemCode: null, lineStatus: 'NEEDS_ANSWER', requestedQty: '200.000', requestedUom: 'EA', missingFields: ['requestedDeliveryDate'], needsReconfirm: [], specs: { category: ['볼트'], specList: i ? [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }] : [{ specName: '호칭', unit: null, categorical: 'M8' }, { specName: '길이', unit: 'mm', value: 30 }] }, requestedDeliveryDate: null })) }
+        drafts.set(id, draft)
+        draft.versionNo += 1
+        if (text.includes('빠진')) for (const l of draft.lines) l.missingFields = ['requestedQty', 'requestedDeliveryDate']
+        if (text.includes('재확인')) { draft.status = 'ANSWER_WAIT'; for (const l of draft.lines) l.needsReconfirm = ['requestedQty', 'requestedUom'].filter((f) => !l.missingFields.includes(f)) }
+        if (text.includes('완성')) { draft.status = 'CONFIRM_WAIT'; for (const [i, l] of draft.lines.entries()) Object.assign(l, { erpItemCode: `VDF-80${i + 1}`, lineStatus: 'READY', holdReason: undefined, missingFields: [], needsReconfirm: [], requestedDeliveryDate: '2027-01-15', requestedQty: i ? '10.000' : '200.000', requestedUom: i ? 'BOX' : 'EA', erpQty: '200.000', erpUom: 'EA' }) }
+        if (text.includes('환산')) for (const l of draft.lines) Object.assign(l, { requestedQty: '3.000', requestedUom: 'BOX', erpQty: undefined, erpUom: undefined })
+        draft.stale = text.includes('늦은') ? 1 : 0
+        draft.broken = text.includes('초안 실패')
+        draft.submit = ['등록 지연', '등록 거절', '등록 금지', '등록 차단', '등록 누락', '응답 유실'].find((w) => text.includes(w))
+        draft.edit = ['저장 오류', '저장 유실', '저장 없음'].find((w) => text.includes(w))
+        draft.cancel = ['취소 오류', '이미 등록', '취소 지연', '취소 유실'].find((w) => text.includes(w))
+        event('draft.updated', { purchaseRequestId: draft.purchaseRequestId, versionNo: draft.versionNo })
+        draft.conflict = text.includes('충돌')
+        draft.similar = /후보|비슷한/.test(text)
+        for (const { purchaseRequestLineId, itemName } of draft.lines) {
+          if (result) event('item.choice', { purchaseRequestLineId, result, items: result === 'SINGLE' || result === 'MULTIPLE' ? ['SUS304', 'SS400', 'SCM435'].slice(0, result === 'SINGLE' ? 1 : 3).map((spec, i) => ({ itemCode: `VDF-${itemName.slice(-1)}0${i + 1}`, standardName: itemName, spec, orderUnit: 'EA' })) : [] })
+        }
+      }
       const parts = answer.match(/[\s\S]{1,6}/g)!
       for (const [i, part] of parts.entries()) {
         if (text.includes('끊김') && i === 4) { say('ASSISTANT', answer); return res.end() }

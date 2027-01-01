@@ -1,6 +1,6 @@
 import { readEvents, type SseEvent } from './sse.ts'
 
-// API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, traceId } }
+// API 명세 v0.6 공통 규칙: 성공은 { data }, 실패는 { error: { code, message, details, traceId } }
 
 export type Role = 'REQUESTER' | 'BUYER' | 'ADMIN' | 'OPERATOR'
 export type Me = { empNo: string; displayName: string; roles: Role[]; erpScopes: string[] }
@@ -10,9 +10,11 @@ export type Conversation = { conversationId: string; isReadOnly: boolean; readOn
 
 export class ApiError extends Error {
   code: string
-  constructor(code: string, message: string) {
+  details: unknown[]
+  constructor(code: string, message: string, details: unknown[] = []) {
     super(message)
     this.code = code
+    this.details = details
   }
 }
 
@@ -29,7 +31,14 @@ export const goneOf = ({ code }: Pick<ApiError, 'code'>, what: string): Gone | u
 const TEXT: Record<string, string> = {
   NETWORK_NOT_ALLOWED: '사내망이나 VPN에 연결한 뒤 다시 시도해 주세요.',
   FORBIDDEN: '권한이 없거나 로그인 정보가 맞지 않아 처리하지 못했어요. 화면을 새로 고쳐도 같으면 벤핏 관리자에게 문의해 주세요.',
+  ERP_FORBIDDEN: '지금 ERP 계정으로는 할 수 없어요. ERP 담당자에게 권한을 확인해 주세요.',
   NOT_FOUND: '대상을 볼 수 없어요. 없어졌거나 볼 권한이 없을 수 있어요.',
+  VERSION_MISMATCH: '그사이 내용이 바뀌었어요. 지금 내용을 확인해 주세요.',
+  IDEMPOTENCY_CONFLICT: '앞서 보낸 요청과 내용이 달라 이번 요청은 처리하지 않았어요. 지금 표시된 상태를 확인해 주세요.',
+  MISSING_REQUIRED: '등록에 필요한 내용이 빠졌거나 확인되지 않은 품목이 있어요. 품목마다 표시된 내용을 확인해 주세요.',
+  ITEM_NOT_FOUND: 'ERP에서 이 품목을 찾지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
+  ITEM_AMBIGUOUS: 'ERP에 품목코드가 같은 품목이 여러 건이라 정하지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
+  DRAFT_NOT_EDITABLE: '지금은 바꾸거나 등록할 수 없는 초안이에요.',
   USAGE_LIMIT_REACHED: '정해진 사용 한도에 닿아 더 진행하지 못했어요.',
   ERP_UNAVAILABLE: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   POLICY_UNAVAILABLE: '벤핏이 지금 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요.',
@@ -37,17 +46,18 @@ const TEXT: Record<string, string> = {
   SESSION_READ_ONLY: '끝난 대화예요. 새 대화를 시작해 주세요.',
 }
 
-type Options = { body?: unknown; idempotencyKey?: string; signal?: AbortSignal }
+type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number; signal?: AbortSignal }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-type Method = 'GET' | 'POST'
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
-async function request(method: Method, path: string, accept: string, { body, idempotencyKey, signal }: Options) {
+async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
   const headers: Record<string, string> = { Accept: accept }
   const token = method === 'GET' ? undefined : csrf()
   if (token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (ifMatch !== undefined) headers['If-Match'] = String(ifMatch)
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
   const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
@@ -57,7 +67,7 @@ async function request(method: Method, path: string, accept: string, { body, ide
   if (res.ok) return res
   // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
   const error = (await res.json().catch(() => null))?.error
-  throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.')
+  throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.', error?.details)
 }
 
 async function json(method: Method, path: string, options: Options) {

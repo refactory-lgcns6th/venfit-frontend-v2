@@ -12,10 +12,20 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 409, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 409 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
+type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
+const summaries = new Map<string, Summary>()
+// 지난 대화. MOCK_LIST=empty면 없음, partial이면 일부 실패, fail이면 조회 실패
+for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라스 리프트 핀', '진공 오링', '세라믹 히터', '육각볼트 M8', '리니어 가이드', '볼 스크류', '에어 실린더', '압력 센서', '쿼츠 튜브', '필터 카트리지', '서보 모터', '커플링', '베어링 6204', '석영 윈도우']).entries()) {
+  const conversationId = randomUUID()
+  const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
+  const registered = i % 5 !== 1
+  summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
+  chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
+}
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
 const viewed = new Set<string>() // 한 번 조회한 근거
@@ -85,6 +95,9 @@ const openLine = (id: string) => {
   return log
 }
 
+// 화면을 새로 고치거나 닫아 끊긴 요청만 넘김. 다른 오류는 그대로 서버를 멈춤
+process.on('unhandledRejection', (e) => { if ((e as { code?: string }).code !== 'ECONNRESET') throw e })
+
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
   const cookies = req.headers.cookie ?? ''
@@ -100,14 +113,22 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && !id) {
       const conversationId = randomUUID()
       chats.set(conversationId, [])
+      summaries.set(conversationId, { conversationId, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: (me.roles as string[]).includes('BUYER') ? 'UNVERIFIED' : 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false })
       const { channel } = await readJson(req) as { channel: string }
       return json(200, { data: { conversationId, channel, expiresAt: new Date(Date.now() + 90 * 86400_000).toISOString() } })
+    }
+    if (!id) {
+      if (process.env.MOCK_LIST === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+      const [code, name, pr] = ['itemCode', 'itemName', 'prNo'].map((k) => url.searchParams.get(k))
+      const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      const from = Number(url.searchParams.get('cursor') ?? 0)
+      return json(200, { data: found.slice(from, from + 10), meta: { nextCursor: from + 10 < found.length ? String(from + 10) : null, partial: process.env.MOCK_LIST === 'partial' } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id) ?? openLine(id)
     if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
     if (req.method === 'GET' && !messages) {
-      const isReadOnly = id === 'readonly'
+      const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
       return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: lineIdsOf(id).map((purchaseRequestLineId) => ({ purchaseRequestLineId, status: 'RECOMMEND', asOf: new Date().toISOString() })), resumable: false } })
     }
     if (req.method === 'POST' && messages) {
@@ -132,6 +153,8 @@ createServer(async (req, res) => {
         await wait(40)
       }
       say('ASSISTANT', answer)
+      const summary = summaries.get(id)
+      if (summary) summary.lastActiveAt = new Date().toISOString()
       event('turn.completed', {})
       return res.end()
     }
@@ -259,7 +282,13 @@ createServer(async (req, res) => {
     if (!vendorIds.length) return fail('NO_TARGET_SELECTED', '견적요청 대상 업체가 없습니다.')
     if (vendorIds.some((id) => !targets.get(n)?.has(id)) || conditions?.deliveryPlace?.includes('거절')) return fail('VENDOR_NOT_ELIGIBLE', '선택한 업체가 아닙니다.')
     if (conditions && n === 1002) return fail('RFQ_ALREADY_SENT', '이미 보낸 견적요청의 구매 조건은 바꿀 수 없습니다.')
-    Object.assign(rfq, { key, taskRunId: randomUUID(), readyAt: clock(n) + 3000, ids: vendorIds, replyDeadline, ...(conditions && { conditions }), stopped: conditions?.deliveryPlace?.includes('중단') })
+    rfq.key = key
+    rfq.taskRunId = randomUUID()
+    rfq.readyAt = clock(n) + 3000
+    rfq.ids = vendorIds
+    rfq.replyDeadline = replyDeadline
+    if (conditions) rfq.conditions = conditions
+    rfq.stopped = conditions?.deliveryPlace?.includes('중단')
     console.log(`견적요청 접수 ${n}`)
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }
@@ -277,7 +306,11 @@ createServer(async (req, res) => {
     if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
     if (asked[2] !== 'evidence-requests') {
       if (n !== 1002 || (more.key && more.key !== key)) return fail('VALIDATION_FAILED', '추가로 추천할 업체가 없습니다.', [{ field: 'evalRunId' }])
-      if (!more.key) Object.assign(more, { key, taskRunId: randomUUID(), readyAt: clock(n) + 5000 })
+      if (!more.key) {
+        more.key = key
+        more.taskRunId = randomUUID()
+        more.readyAt = clock(n) + 5000
+      }
       return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
     }
     const { targets = [] } = await readJson(req) as Partial<Dig>

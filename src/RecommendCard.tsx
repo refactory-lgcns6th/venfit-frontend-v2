@@ -139,7 +139,10 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const choose = (v: Target, on: boolean) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
     const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `${path}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
     setSelected(selectedVendorIds)
-    if (on && !selectedVendorIds.includes(v.vendorId)) setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`]) // 선택 목록에는 초안을 만들기 전인 업체만 옴
+    if (on && !selectedVendorIds.includes(v.vendorId)) { // 선택 목록에는 초안을 만들기 전인 업체만 옴
+      setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`])
+      setTries((n) => n + 1) // 그 업체의 상태를 표에 보임
+    }
   })
 
   // U-141
@@ -242,24 +245,24 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const onTrack = ({ stuck }: { stuck?: Stuck }) => !stuck || (held && stuck.paused) // 진행 중이거나 보류해서 기다림
   const added = found && run?.evalRunId === found.evalRunId ? vendors.length - found.before : undefined
   const late = added === 0 && !!run?.hasMore && !failed && !reading
-  const working = dig.task ? DIG : run?.next?.stopped === false ? run.next.by : undefined
-  const able = !!run && !readOnly && !closed && !working && !more.task
+  const working = closed ? undefined : dig.task ? DIG : run?.next?.stopped === false ? run.next.by : undefined
+  const able = !!run && !failed && !readOnly && !closed && !working && !more.task
   const canFind = able && choosable(run) && run.hasMore && !more.stuck?.recheck && !late
   const canDig = able && diggable(run) && dig.stuck?.text !== DIG_LIMIT
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
     pickable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
-    drafting.length > 0 && onTrack(draft) && (held ? `보류 중이에요. 재개하면 ${drafting.length}곳의 견적요청 메일 초안을 만들어요.` : `${drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.`),
+    drafting.length > 0 && !closed && onTrack(draft) && (held ? `보류 중이에요. 재개하면 ${drafting.length}곳의 견적요청 메일 초안을 만들어요.` : `${drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.`),
     rfq === undefined && !rfqFailed && pickable && chosen.length > 0 && '견적요청 상태를 불러오고 있어요.',
     !!waiting && `${waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.`,
     unseen && '만든 초안이 아직 표에 나오지 않았어요.',
-    more.task && onTrack(more) && !state && `${held ? '보류 중이에요. 재개하면 추가 후보를 이어서 찾아요.' : '추가 후보를 찾고 있어요.'} 지금까지 추천한 업체는 그대로 있어요.`,
+    more.task && onTrack(more) && !state && !closed && `${held ? '보류 중이에요. 재개하면 추가 후보를 이어서 찾아요.' : '추가 후보를 찾고 있어요.'} 지금까지 추천한 업체는 그대로 있어요.`,
     !!added && added > 0 && `${added}곳을 더 찾았어요.`,
     late && '찾은 업체가 아직 표에 나오지 않았어요.',
     working && (working !== DIG || onTrack(dig) || dig.stuck?.refused) && !state?.wait && `${WORK[working][held ? 'held' : 'running']}${run?.status === 'DONE' && !broken(run) ? ' 지금 추천 결과는 그대로 있어요.' : ''}`,
-    dig.task && dig.callsLeft !== undefined && `조사를 요청할 때 남은 횟수는 ${dig.callsLeft}번이에요.`,
+    dig.task && !closed && dig.callsLeft !== undefined && `조사를 요청할 때 남은 횟수는 ${dig.callsLeft}번이에요.`,
     fresh && run?.trigger === fresh && renewed(run) && !reading && !failed && WORK[fresh].done,
-    run?.next?.stopped && !dig.task && `${WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.`,
+    run?.next?.stopped && !dig.task && `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.`,
   ].filter((text) => typeof text === 'string' && text !== '') as string[]
   const wrong = hidden ? [] : [
     ...pickable ? refused : [],
@@ -329,9 +332,9 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
       {(pickable || again || canDig || said.length > 0 || wrong.length > 0) && (
         <div className="card-foot">
           {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
-          {form && <button type="submit" form={formId} className="btn btn-pri" disabled={reading || !!pending.length}>{chosen.length}곳 견적요청 초안 만들기</button>}
-          {canFind && <button type="button" className="btn btn-sec" disabled={reading} onClick={() => findMore(run)}>추가 후보 찾기</button>}
-          {canDig && <button type="button" className="btn btn-sec" disabled={reading} onClick={() => digMore([])}>확인 안 된 조건 모두 조사하기</button>}
+          {form && <button type="submit" form={formId} className="btn btn-pri" disabled={!!pending.length} aria-disabled={reading /* 저절로 다시 읽어도 초점을 잃지 않게 잠그지 않음. 보내기는 폼이 막음 */}>{chosen.length}곳 견적요청 초안 만들기</button>}
+          {canFind && <button type="button" className="btn btn-sec" aria-disabled={reading} onClick={() => { if (!reading) findMore(run) }}>추가 후보 찾기</button>}
+          {canDig && <button type="button" className="btn btn-sec" aria-disabled={reading} onClick={() => { if (!reading) digMore([]) }}>확인 안 된 조건 모두 조사하기</button>}
           {again && <button type="button" className="btn btn-sec" disabled={busy} onClick={recheck}>다시 확인</button>}
           <div role="status">
             {said.map((text) => <p className="note" key={text}>{text}</p>)}

@@ -146,6 +146,44 @@ createServer(async (req, res) => {
     } })
   }
 
+  // 첫째는 등록번호가 둘이라 하나로 정한 값이 없음. 넷째부터는 확인된 것이 없음
+  const vendorId = Number(url.pathname.match(/^\/api\/v1\/vendors\/(\d+)$/)?.[1])
+  if (vendorId && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    const vendorName = runOf(1002)?.vendors.find((v) => v.vendorId === vendorId)?.vendorName
+    if (!vendorName) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    const checkedAt = '2026-12-01T00:00:00.000000Z'
+    const item = (n: number, supplyKind: string) => ({ listingItemId: n, rawName: `HEX BOLT M8X${n * 10}`, supplyKind, collectionOrigin: 'BASE', checkedAt, specs: [{ name: '재질', value: 'SUS304' }, { name: '길이', value: `${n * 10}mm` }] })
+    const received = { rawName: '육각볼트 M8X30', collectionOrigin: 'TRANSACTION', referenceDate: '2026-11-12', checkedAt, specs: [{ name: '길이', value: 30, unit: 'mm' }] }
+    const one = { businessRegNo: `00000010${String(vendorId).padStart(2, '0')}`, bizStatus: vendorId < 4 ? '계속사업자' : null, bizStatusAsOf: vendorId < 4 ? checkedAt : null }
+    return json(200, { data: {
+      vendorId, vendorName, ...(vendorId !== 1 && { businessRegNo: one.businessRegNo, ...(one.bizStatus && { bizStatus: one.bizStatus, bizStatusAsOf: checkedAt }) }), ...(vendorId < 3 && { erpVendorCode: `V0${vendorId}` }),
+      registrations: vendorId === 1 ? [one, { businessRegNo: '0000009001', bizStatus: null, bizStatusAsOf: null }] : [one],
+      items: vendorId === 1 ? [...Array.from({ length: 6 }, (_, i) => item(i + 1, 'manufacturer')), received] : vendorId < 4 ? [item(3, 'seller')] : [],
+      supplySummaries: vendorId < 3 ? [{ summaryId: `s${vendorId}`, businessNo: one.businessRegNo, itemName: '육각볼트', spec: [{ axis: '호칭', value: 'M8' }], evidence: 'goods_received' }] : [], distributionVersion: 1,
+    } })
+  }
+
+  // 넷째는 첫 조회가 실패, 다섯째는 사업자등록번호를 정하지 못함
+  const trade = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/vendors\/(\d+)\/trade-history$/)
+  if (trade && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(700)
+    const id = Number(trade[2])
+    if (!runOf(Number(trade[1]))?.vendors.some((v) => v.vendorId === id)) return fail('NOT_FOUND', '업체를 찾을 수 없습니다.')
+    if (id === 4 && !viewed.has(trade[0])) {
+      viewed.add(trade[0])
+      return fail('ERP_UNAVAILABLE', 'ERP 거래 실적을 확인하지 못했습니다.')
+    }
+    const records = id > 2 ? [] : Array.from({ length: id === 1 ? 7 : 2 }, (_, i) => {
+      const date = `2026-${String(i + 3).padStart(2, '0')}-12`
+      return i ? { date, itemCode: 'MAT-100110', itemName: '육각볼트 M8X30', qty: `${i * 600}.000`, unitPrice: '85.50', leadTimeDays: 10 + i, appliedAt: date } : { date, itemCode: null, itemName: '미확인', qty: '40.000', unitPrice: null, leadTimeDays: null, appliedAt: date }
+    })
+    return json(200, { data: { status: id === 5 ? 'LOOKUP_FAILED' : records.length ? 'FOUND' : 'NONE', records } })
+  }
+
   switch (`${req.method} ${url.pathname}`) {
     case 'GET /api/v1/auth/login': {
       const returnTo = url.searchParams.get('returnTo') ?? '/'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, apiPart, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -48,6 +48,14 @@ test('목록은 다음 쪽 자리와 일부 실패를 함께 받고, 없으면 �
   mock.restoreAll()
   reply(200, '{"data":[]}')
   assert.deepEqual(await apiPage('/chat/sessions'), { items: [], nextCursor: null, partial: false })
+})
+
+test('일부 실패와 함께 불러오지 못한 곳을 받음', async () => {
+  reply(200, '{"data":1,"meta":{"partial":true,"failedSources":["APPROVAL_PENDING"]}}')
+  assert.deepEqual(await apiPart('/briefing'), { data: 1, partial: true, failed: ['APPROVAL_PENDING'] })
+  mock.restoreAll()
+  reply(200, '{"data":1}')
+  assert.deepEqual(await apiPart('/briefing'), { data: 1, partial: false, failed: [] })
 })
 
 test('돌아올 주소를 인코딩함', () => {

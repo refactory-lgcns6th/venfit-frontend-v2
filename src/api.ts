@@ -69,10 +69,10 @@ export async function apiPage<T>(path: string, options: Options = {}): Promise<{
   return { items: data, nextCursor: meta?.nextCursor ?? null, partial: meta?.partial ?? false }
 }
 
-// 일부만 조회됐는지 함께 받음
-export async function apiPart<T>(path: string, options: Options = {}): Promise<{ data: T; partial: boolean }> {
+// 일부만 조회됐는지와 불러오지 못한 곳을 함께 받음
+export async function apiPart<T>(path: string, options: Options = {}): Promise<{ data: T; partial: boolean; failed: string[] }> {
   const { data, meta } = await json('GET', path, options)
-  return { data, partial: meta?.partial ?? false }
+  return { data, partial: meta?.partial ?? false, failed: meta?.failedSources ?? [] }
 }
 
 // U-002. clientMessageId가 같으면 다시 보내도 한 번만 처리됨

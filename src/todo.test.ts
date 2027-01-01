@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { noteOf, requestItem, rowsOf, taskItem, type MyRequest, type Row } from './todo.ts'
+import { missedOf, noteOf, requestItem, rowsOf, taskItem, type MyRequest, type Row } from './todo.ts'
 
 const now = new Date('2026-12-27T03:00:00Z')
 const row: Row = { group: 'NO_DUE', type: 'REPLY_ARRIVED', purchaseRequestId: 'p', purchaseRequestLineId: 'b', vendorName: '한빛정밀', onHold: false }
@@ -8,8 +8,10 @@ const pr = { erpPrNo: 'PR-1', lines: [{ purchaseRequestLineId: 'a', itemName: '�
 const whole = { type: 'NEW_PR', purchaseRequestLineId: undefined, vendorName: undefined }
 
 test('기한이 급한 묶음부터 늘어놓고, 빠진 묶음은 건너뜀', () => {
-  const rows = rowsOf({ asOf: '', groups: { NO_DUE: [row], UPCOMING: [{ ...row, type: 'APPROVAL_PENDING' }], OVERDUE: [{ ...row, type: 'DEADLINE' }] } })
-  assert.deepEqual(rows.map((r) => [r.group, r.type]), [['OVERDUE', 'DEADLINE'], ['UPCOMING', 'APPROVAL_PENDING'], ['NO_DUE', 'REPLY_ARRIVED']])
+  const due = { NO_DUE: [row], UPCOMING: [{ ...row, type: 'APPROVAL_PENDING' }], OVERDUE: [{ ...row, type: 'DEADLINE' }] }
+  const order = (groups: Parameters<typeof rowsOf>[0]['groups']) => rowsOf({ asOf: '', groups }).map((r) => [r.group, r.type])
+  assert.deepEqual(order({ ...due, DUE_TODAY: [{ ...row, type: 'VENDOR_QUESTION' }] }), [['OVERDUE', 'DEADLINE'], ['DUE_TODAY', 'VENDOR_QUESTION'], ['UPCOMING', 'APPROVAL_PENDING'], ['NO_DUE', 'REPLY_ARRIVED']])
+  assert.deepEqual(order(due), [['OVERDUE', 'DEADLINE'], ['UPCOMING', 'APPROVAL_PENDING'], ['NO_DUE', 'REPLY_ARRIVED']])
 })
 
 test('해당 품목의 이름으로 묻는 문장을 만듦', () => {
@@ -38,7 +40,7 @@ test('구매요청을 읽는 중이거나 읽지 못하면 묻지 못하게 하�
 })
 
 test('내 요청은 마지막으로 끝난 단계를 보여 줌', () => {
-  const r: MyRequest = { purchaseRequestId: 'p', erpPrNo: 'PR-1', registeredAt: '2026-12-26T03:00:00Z', itemNames: ['볼트', '너트'], stage: 'RFQ', onHold: true }
+  const r: MyRequest = { purchaseRequestId: 'p', erpPrNo: 'PR-1', registeredAt: '2026-12-26T03:00:00Z', itemNames: ['볼트', '너트'], stage: 'RFQ', onHold: true, asOf: '' }
   assert.deepEqual(requestItem(r, now), { title: '볼트 외 1개', pr: 'PR-1', sub: '견적 요청 완료 · 보류 중 · 등록 12월 26일', action: '진행 보기', ask: 'PR-1 진행 상황을 알려 주세요' })
   assert.equal(requestItem({ ...r, stage: null, onHold: false }, now).sub, '업체 추천 전 · 등록 12월 26일')
   assert.equal(requestItem({ ...r, deletedAt: '2026-12-27T00:00:00Z' }, now).sub, '삭제됨 · 등록 12월 26일')
@@ -48,6 +50,8 @@ test('할 일 없음, 일부 실패, 전체 실패를 나눠 안내함', () => {
   const note = (o: Partial<Parameters<typeof noteOf>[0]>) => noteOf({ busy: false, error: '', partial: false, count: 0, none: '없음', ...o })
   assert.equal(note({}), '없음')
   for (const count of [0, 2]) assert.match(note({ partial: true, count })!, /일부/)
+  assert.equal(note({ partial: true, count: 2, missed: missedOf(['APPROVAL_PENDING', 'DEADLINE', 'NEW_KIND', 'NEW_KIND2']) }), '일부를 불러오지 못했어요. 확인하지 못한 것: 승인 대기, 업체 회신 대기, 그 밖의 할 일')
+  assert.equal(note({ partial: true, missed: missedOf([]) }), '일부를 불러오지 못했어요. 빠진 것이 있을 수 있어요.')
   assert.equal(note({ error: '오류 문구', partial: true, count: 2 }), '불러오지 못했어요. 오류 문구')
   assert.equal(note({ busy: true }), '불러오는 중이에요.')
   assert.deepEqual([note({ count: 2 }), note({ busy: true, count: 2 })], [undefined, undefined])

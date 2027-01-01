@@ -6,7 +6,7 @@ export type Task = { type: string; purchaseRequestId: string; purchaseRequestLin
 export type Briefing = { groups: Partial<Record<(typeof GROUPS)[number], Task[]>>; asOf: string }
 export type Row = Task & { group: (typeof GROUPS)[number] }
 export type PurchaseRequest = { erpPrNo: string; lines: { purchaseRequestLineId: string; itemName: string; closedAt?: string }[] }
-export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string }
+export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
 
 // 화면에 보일 한 줄. ask가 없으면 누를 수 없음
 export type Item = { title: string; pr?: string; sub: string; action: string; ask?: string }
@@ -54,9 +54,12 @@ export const requestItem = (r: MyRequest, now = new Date()): Item => ({
   ask: `${r.erpPrNo} 진행 상황을 알려 주세요`,
 })
 
-// 목록 아래 안내. 일부만 받았으면 비어 있어도 없다고 하지 않음. none은 할 일이 없을 때의 말
-export const noteOf = ({ busy, error, partial, count, none }: { busy: boolean; error: string; partial: boolean; count: number; none: string }) =>
+// 불러오지 못한 할 일의 종류(U-030의 failedSources)
+export const missedOf = (failed: string[]) => [...new Set(failed.map((type) => TYPES[type]?.[0] ?? '그 밖의 할 일'))].join(', ')
+
+// 목록 아래 안내. 일부만 받았으면 비어 있어도 없다고 하지 않음. none은 할 일이 없을 때의 말, missed는 불러오지 못한 것
+export const noteOf = ({ busy, error, partial, missed, count, none }: { busy: boolean; error: string; partial: boolean; missed?: string; count: number; none: string }) =>
   busy ? (count ? undefined : '불러오는 중이에요.')
     : error ? `불러오지 못했어요. ${error}`
-      : partial ? '일부를 불러오지 못했어요. 빠진 것이 있을 수 있어요.'
+      : partial ? `일부를 불러오지 못했어요. ${missed ? `확인하지 못한 것: ${missed}` : '빠진 것이 있을 수 있어요.'}`
         : count ? undefined : none

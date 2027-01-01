@@ -1,0 +1,145 @@
+/* 라이트·다크 공통. html[data-theme]에 team이 있으면 적용 */
+:root[data-theme~="team"] {
+  --bg: #EEF2F8;
+  --soft: #EDF1F7;
+  --soft-2: #E2E8F1;
+  --line: #DFE5EE;
+  --line-soft: #EBEFF5;
+  --line-strong: #CBD5E3;
+  --ink: #16202F;
+  --ink-2: #3F4A5C;
+  --muted: #5F6B7E;
+  --faint: #A9AEB8;
+
+  /* 사람이 정하는 버튼: 기본 모드처럼 단색 */
+  --midnight: #1D2F4A;
+  --midnight-hover: #16243A;
+
+  --accent: #3F63A8;
+  --accent-hover: #34538F;
+  --accent-soft: #E8EFF9;
+  --accent-tint: #F1F6FD;
+  --accent-line: #B8C9DF;
+  --focus: rgba(63, 99, 168, 0.28);
+
+  --agent-ink: #3B5E9C;
+  --agent-grad: linear-gradient(110deg, #344D70, #4F78C4 52%, #8DB0F0);
+  --agent-loop: linear-gradient(90deg, #344D70, #4F78C4, #8DB0F0, #4F78C4, #344D70);
+  --sig-a: #344D70; --sig-b: #4F78C4; --glow: #8DB0F0;   /* 일하는 중 빛: 진한·중간·밝은 */
+  --shimmer-hi: #6E9BEA;
+  --sk-1: #E3EAF6; --sk-2: #C9D8F2;
+
+  --warn: #714700; --warn-dot: #DD770A;
+
+  --side-top: #344D70;
+  --side-bottom: #1D2F4A;
+  --side-text: #E3EAF4;
+  --side-muted: #9DAEC6;
+  --side-dot: #A9C2EC;
+  --avatar-bg: #DDE8FA; --avatar-ink: #263B58;
+}
+[data-theme~="team"] .avatar { background: var(--avatar-bg); color: var(--avatar-ink); }
+
+/* 라이트 */
+:root[data-theme~="light"] {
+  --bg: #F4F5F7;
+  --soft: #F4F5F7;
+  --soft-2: #EAECEF;
+  --line: #E3E6EA;
+  --line-soft: #EDEFF2;
+  --line-strong: #C9CED6;
+  --ink: #14171C;
+  --ink-2: #424852;
+  --muted: #6B7280;
+  --faint: #A4ABB6;
+
+  /* 사람이 정하는 버튼: 짙은 하늘색 단색(흰 글자 대비 확보) */
+  --midnight: #14759D;
+  --midnight-hover: #0F6385;
+
+  /* 선택·진행: 하늘색 중 흰 바탕 글자로 읽히는 가장 밝은 단계 */
+  --accent: #1479C4;
+  --accent-hover: #0F68AB;
+  --accent-soft: #E3F2FC;
+  --accent-tint: #F2F9FE;
+  --accent-line: #B5DAF3;
+  --focus: rgba(20, 121, 196, 0.28);
+
+  /* 에이전트: 하늘 → 밝은 하늘 → 옅은 청록 */
+  --agent-ink: #1679C4;
+  --agent-grad: linear-gradient(110deg, #1782D4, #38B0F0 52%, #8FDDF7);
+  --agent-loop: linear-gradient(90deg, #1782D4, #38B0F0, #8FDDF7, #38B0F0, #1782D4);
+  --sig-a: #1782D4; --sig-b: #38B0F0; --glow: #8FDDF7;
+  --shimmer-hi: #38B0F0;
+  --sk-1: #EDEFF2; --sk-2: #DDE1E7;
+
+  /* 사이드바: 쿨톤 라이트 그레이, 위쪽이 살짝 밝음 */
+  --side-top: #F2F4F7;
+  --side-bottom: #E7EAEE;
+  --side-2: rgba(20, 23, 28, 0.05);
+  --side-on: rgba(255, 255, 255, 0.85);
+  --side-line: rgba(20, 23, 28, 0.09);
+  --side-text: #14171C;
+  --side-muted: #5A6170;
+  --side-dot: #1782D4;
+  --avatar-bg: #FFFFFF; --avatar-ink: #0B5FA3;
+}
+[data-theme~="light"] .brand,
+[data-theme~="light"] .new-btn,
+[data-theme~="light"] .me b { color: var(--side-text); }
+[data-theme~="light"] .new-btn { background: rgba(255, 255, 255, 0.6); }
+[data-theme~="light"] .new-btn:hover { background: rgba(255, 255, 255, 0.9); }
+[data-theme~="light"] .alert-btn:not(:hover) { background: none; }
+[data-theme~="light"] .side { border-right: 1px solid var(--line); }
+[data-theme~="light"] .mode { background: rgba(255, 255, 255, 0.5); }
+[data-theme~="light"] .mode-thumb { background: #FFFFFF; box-shadow: 0 1px 2px rgba(20, 23, 28, 0.1); }
+[data-theme~="light"] .mode button[aria-pressed="true"] { color: var(--side-text); }
+
+/* 다크 */
+:root[data-theme~="dark"] {
+  color-scheme: dark;
+  --bg: #17181B;
+  --canvas: #1C1D21;
+  --soft: #232428;
+  --soft-2: #2A2B30;
+  --line: #2D2E33;
+  --line-soft: #25262A;
+  --line-strong: #3B3D43;
+  --ink: #ECECEE;
+  --ink-2: #BDBEC3;
+  --muted: #8E9097;
+  --faint: #5F6168;
+  --mark: rgba(240, 180, 60, 0.24);
+
+  --midnight: #3F63A8;
+  --midnight-hover: #4A6FB6;
+
+  --accent: #86A8EC;
+  --accent-hover: #A0BCF2;
+  --accent-soft: rgba(134, 168, 236, 0.16);
+  --accent-tint: rgba(134, 168, 236, 0.08);
+  --accent-line: #3E4D6B;
+  --focus: rgba(134, 168, 236, 0.35);
+
+  --agent-ink: #9DB8F0;
+  --agent-grad: linear-gradient(110deg, #4F78C4, #7FA3E8 52%, #B9CFF5);
+  --agent-loop: linear-gradient(90deg, #4F78C4, #7FA3E8, #B9CFF5, #7FA3E8, #4F78C4);
+  --sig-a: #4F78C4; --sig-b: #7FA3E8; --glow: #B9CFF5;
+  --sk-1: #26272C; --sk-2: #34363C;
+
+  --ok: #5CCB96; --ok-dot: #34B77A;
+  --warn: #F2B45A; --warn-dot: #F0A020;
+  --risk: #F28B80; --risk-dot: #E5574B;
+
+  /* 사이드바: 본문보다 한 단계 어두운 그라파이트 */
+  --side-top: #18191C;
+  --side-bottom: #111214;
+  --side-line: rgba(255, 255, 255, 0.07);
+  --avatar-bg: #33353B; --avatar-ink: #E6E7EA;
+  --side-text: #DCDDE0; --side-muted: #8E9097;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 18px 40px -14px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+[data-theme~="dark"] .main { border-left: 1px solid var(--line-soft); }
+[data-theme~="dark"] .composer { box-shadow: 0 6px 20px -12px rgba(0, 0, 0, 0.6); }

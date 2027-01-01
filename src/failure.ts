@@ -16,5 +16,5 @@ export function afterSendError(error?: Failure): After {
   const { code, message } = error
   if (['SESSION_READ_ONLY', 'RETENTION_EXPIRED'].includes(code)) return { phase: 'closed', text: message }
   if (code === 'CUT') return { phase: 'idle', text: '답변을 받지 못했어요.', again: 'resend' }
-  return { phase: 'idle', text: message, again: ['NETWORK', 'UNKNOWN'].includes(code) || code.endsWith('_UNAVAILABLE') ? 'resend' : undefined }
+  return { phase: 'idle', text: message, again: ['NETWORK', 'UNKNOWN', 'NETWORK_NOT_ALLOWED'].includes(code) || code.endsWith('_UNAVAILABLE') ? 'resend' : undefined }
 }

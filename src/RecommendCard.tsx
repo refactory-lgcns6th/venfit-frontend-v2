@@ -54,11 +54,12 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
       return api<{ runs: Run[]; selectedVendorIds: number[] }>('GET', `${path}/recommendation`, { signal: stop.signal })
     }).then(
       ({ runs, selectedVendorIds }) => {
+        const stale = edits.current !== before // 읽는 사이 저장한 것이 있음
         setRun((now) => {
           const next = shownOf(runs, now ?? seen.get(lineId))
-          return next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next
+          return stale && next && next.evalRunId === now?.evalRunId ? { ...next, fallbackAckAt: next.fallbackAckAt ?? now.fallbackAckAt } : next // 그 밖에는 서버가 확인을 되돌린 것도 따름
         })
-        if (edits.current === before) setSelected(selectedVendorIds)
+        if (!stale) setSelected(selectedVendorIds)
         setFailed(false)
         setHidden(undefined)
       },

@@ -18,6 +18,13 @@ test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
   assert.deepEqual(underway(rfq(rejected, again)).map((v) => v.text), ['초안 수정 필요', '초안 승인 대기'])
 })
 
+test('보내기 전이거나 결과를 모르는 메일만 할 일로 봄', () => {
+  const states = ['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_WAIT', 'ENDED']
+  assert.deepEqual(underway(rfq(...states.map((s, i) => vendor(i, s)))).map((v) => v.open), [true, true, true, false, false])
+  const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
+  assert.deepEqual(underway(rfq(again)).map((v) => v.draftId), ['new']) // 닫힌 초안은 열지 않음
+})
+
 test('업체마다 초안을 다 써야 결과가 나온 것으로 봄', () => {
   const v = (vendorId: number, ...drafts: [string, string][]) => ({ ...vendor(vendorId, 'DRAFT_APPROVAL_WAIT'), drafts: drafts.map(([kind, status], i) => ({ draftId: `d${i}`, kind, status })) })
   const now = rfq(v(1, ['RFQ_MAIL', 'APPROVAL_WAIT']), v(2, ['RFQ_MAIL', 'DONE'], ['REINQUIRY_MAIL', 'DONE'], ['REINQUIRY_MAIL', 'WRITING']), v(3, ['RFQ_MAIL', 'CLOSED']))

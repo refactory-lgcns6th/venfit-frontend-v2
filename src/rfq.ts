@@ -22,6 +22,8 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     vendorId: v.vendorId,
     name: v.vendorName ?? '업체명 없음',
     removable, // 보내기 전에만 뺄 수 있음
+    draftId: draft?.draftId,
+    open: removable || v.status === 'SEND_HOLD' || v.status === 'SEND_RESULT_WAIT', // 메일에 담당자가 할 일이 남음
     text: removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중', // 메일을 거절해도 업체 상태는 그대로임
   }
 })

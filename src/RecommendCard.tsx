@@ -4,10 +4,12 @@ import { Card } from './Card'
 import { EvidencePanel } from './EvidencePanel'
 import { choosable, closedOf, excludedOf, judgedOf, needsAck, refusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { rejectedOf, underway, written, type Rfq } from './rfq'
+import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { useTask } from './useTask'
 
 type Props = {
+  empNo: string
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -28,7 +30,7 @@ const queues = new Map<string, Promise<void>>()
 const seen = new Map<string, Run>()
 
 // U-040
-export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onStay, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel, onStay, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [failed, setFailed] = useState(false)
   const [hidden, setHidden] = useState<Gone>() // 볼 수 없게 된 품목
@@ -221,7 +223,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
     run && gone.length > 0 && `표에 없는 견적요청 업체: ${gone.map((v) => `${v.name} ${v.text}`).join(', ')}`,
     run?.status === 'DONE' && vendors.length > 0 && !run.hasMore && '같은 조건에서 더 추천할 업체는 없어요.',
   ].filter((note) => note)
-  return (
+  const card = (
     <Card title={vendors.length ? `추천 업체 ${vendors.length}곳` : '추천 업체'} box={box} linked={!!shown}>
       <div role="status" className="card-body">
         {hidden && <p className="err">{hidden.text}</p>}
@@ -284,5 +286,11 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
         </div>
       )}
     </Card>
+  )
+  return (
+    <div>
+      {card}
+      <RfqCard empNo={empNo} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onSignedOut={onSignedOut} />
+    </div>
   )
 }

@@ -46,7 +46,7 @@ const TEXT: Record<string, string> = {
   SESSION_READ_ONLY: '끝난 대화예요. 새 대화를 시작해 주세요.',
 }
 
-type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number; signal?: AbortSignal }
+type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | string; signal?: AbortSignal }
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 

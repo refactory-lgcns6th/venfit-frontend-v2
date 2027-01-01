@@ -86,3 +86,11 @@ export async function* sendMessage(conversationId: string, clientMessageId: stri
 }
 
 export const loginUrl = (returnTo: string) => `/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`
+
+// U-020. 화면이 아는 ERP 번호로 구매요청 ID를 찾음
+export async function requestIdOf(prNo: string, signal: AbortSignal) {
+  const { items, partial } = await apiPage<{ purchaseRequestId: string; erpPrNo: string }>(`/purchase-requests?${new URLSearchParams({ prNo })}`, { signal })
+  const found = items.find((r) => r.erpPrNo === prNo)
+  if (!found) throw new ApiError(partial ? 'UNKNOWN' : 'NOT_FOUND', '')
+  return found.purchaseRequestId
+}

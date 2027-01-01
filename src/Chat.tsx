@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { Composer } from './Composer'
+import { onlyPrOf, type ConversationSummary } from './conversations'
 import { afterLoadError, afterSendError } from './failure'
 import { Home, today } from './Home'
 import { RecommendCard } from './RecommendCard'
+import { UsagePanel } from './UsagePanel'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
@@ -23,18 +25,20 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
+  summary?: ConversationSummary | null // 없으면 찾는 중, null이면 찾지 못함
   onCreated: (conversationId: string) => void
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [panel, setPanel] = useState<string>() // 열린 상세 패널
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
+  const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
 
@@ -166,12 +170,19 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     return () => resized.disconnect()
   }, [])
 
+  const prNo = onlyPrOf(summary)
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const title = lines.find((l) => l.from === 'user')?.text ?? (phase === 'loading' ? '' : '새 대화')
   return (
     <main className="main">
-      <header className="top">{fresh ? today() : <h1>{title}</h1>}</header>
+      <header className="top">
+        {fresh ? today() : <h1>{title}</h1>}
+        {prNo && <span className="mono">{prNo}</span>}
+        {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
+        {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
+      </header>
+      {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <Home name={me.displayName} text={GREETING[channel]} />}

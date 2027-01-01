@@ -150,7 +150,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const elsewhere = chosen.filter(missing).map((vendorId) => ({ vendorId, vendorName: rfq?.vendors.find((v) => v.vendorId === vendorId)?.vendorName ?? null }))
   const gone = sent.filter((v) => missing(v.vendorId))
   const excluded = run && excludedOf(run)
-  const next = run?.next && (run.next.stopped ? `${WORK[run.next.by].halted} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
+  const next = run?.next && (run.next.stopped ? `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.` : `${WORK[run.next.by].running} 지금 추천 결과는 그대로 있어요.`)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && `대체 모델이 만든 결과예요. ${blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}`,
     excluded && `제외한 업체: ${excluded}`,

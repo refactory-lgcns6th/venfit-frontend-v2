@@ -2,24 +2,30 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, apiPage, type ApiError } from './api'
 import { Card } from './Card'
 import { whenOf } from './format'
+import { NOT_SELECTED } from './select'
+import { SelectCard } from './SelectCard'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
   lineId: string
   comparisonId: string
   locked: boolean
+  held: boolean // 보류 중
+  selected?: string // 방금 업체를 선정한 결과
   ready: boolean // 유효한 견적이 있음
   waiting: boolean // 비교표를 다시 계산하는 중
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
   onReason: (text: string) => void
   onStay: () => void
-  onRefused: (code: string) => boolean // 비교표도 바뀌어야 하면 true
+  onRefused: (code: string, why?: string) => boolean // 비교표도 바뀌어야 하면 true. why는 비교표에 보여 줄 까닭
+  onSending: (sending: boolean) => void
+  onSelected: (text: string) => void
   onSignedOut: () => void
 }
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, reason, onReason, onStay, onRefused, onSignedOut }: Props) {
+export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready, waiting, reason, onReason, onStay, onRefused, onSending, onSelected, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -51,6 +57,11 @@ export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, reaso
     return () => stop.abort()
   }, [path, locked, tries])
 
+  useEffect(() => {
+    if (!selected) return
+    onStay()
+    box.current!.focus() // 선정하면 이 카드가 새로 나옴
+  }, [])
   useEffect(() => () => making.current?.abort(), [waiting]) // 비교표를 다시 계산하거나 카드가 사라지면 앞선 요청의 결과를 쓰지 않음
 
   const make = async () => {
@@ -83,8 +94,10 @@ export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, reaso
     review.isFallbackModel && '추천 이유는 대체 모델이 썼어요.',
   ].filter((n) => !!n) : []
   return (
+    <>
     <Card title="최종 검토" box={box}>
       <div role="status" className="card-body">
+        {selected && <p>{selected}</p>}
         {busy && <p className="muted">{locked ? '최종 검토판을 불러오고 있어요.' : '순위를 정하고 있어요.'}</p>}
         {error && <p className="err">{error}</p>}
         {asks && !review && !busy && <p>회신 기한이 남았는데 견적을 받지 못한 업체가 있어요. 지금 진행하는 이유를 써 주세요.</p>}
@@ -126,5 +139,13 @@ export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, reaso
       )}
       {locked && error && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => { onStay(); box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button></div>}
     </Card>
+    {!locked && review && !picked && ranked.length > 0 && (
+      <SelectCard lineId={lineId} review={review} held={held} waiting={waiting} onReview={setReview} onStay={onStay} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
+        if (!onRefused(code, NOT_SELECTED)) return false
+        setReview(undefined) // 비교표가 그대로여도 검토판은 새로 받아야 함
+        return true
+      }} />
+    )}
+    </>
   )
 }

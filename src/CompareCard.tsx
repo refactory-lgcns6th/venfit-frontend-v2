@@ -11,6 +11,7 @@ import { dateOf } from './rfq'
 type Props = {
   lineId: string
   frozen: boolean // 새로 계산할 수 없는 업무
+  held: boolean // 보류 중
   panel?: string
   onPanel: (key?: string) => void
   onStay: () => void
@@ -21,7 +22,7 @@ type Props = {
 const FROZEN: Record<string, string> = { ALREADY_SELECTED: '업체를 이미 선정해', LINE_CLOSED: '끝난 업무라' }
 
 // U-072. 견적과 가정 발주일이 그대로면 서버가 새로 만들지 않고 앞서 만든 비교표를 돌려줌
-export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
+export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
   const [found, setFound] = useState<Comparison | null>() // null이면 만든 비교표가 없음
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [error, setError] = useState<string>()
@@ -32,6 +33,8 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
   const [said, setSaid] = useState<string>() // 비교표를 다시 계산한 까닭
   const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 비교표가 바뀌어도 남음
+  const [sending, setSending] = useState(false) // 업체를 선정하는 중
+  const [selected, setSelected] = useState<string>() // 방금 선정한 결과
   const box = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement>(null)
   const id = useId()
@@ -109,6 +112,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
     onStay()
     box.current!.focus({ preventScroll: true }) // 계산하는 동안 누른 버튼을 쓸 수 없음
     setSaid(why)
+    if (why) box.current!.scrollIntoView({ block: 'start' }) // 아래 카드에서 눌렀어도 까닭이 보이게 함
     setAsked({ date })
   }
   const keyOf = (rfqVendorId: string) => `quote-${rfqVendorId}`
@@ -177,23 +181,28 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
                 <label htmlFor={id + 'date'}>가정 발주일</label>
                 <input id={id + 'date'} type="date" required max="9999-12-31" value={typed ?? found.assumedOrderDate} onChange={(e) => setTyped(e.target.value)} />
               </div>
-              <button type="submit" className="btn btn-sec" disabled={state === 'loading'}>다시 계산</button>
+              <button type="submit" className="btn btn-sec" disabled={state === 'loading' || sending}>다시 계산</button>
             </form>
           )}
         </>
       )}
-      {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => again(asked.date, said)}>다시 확인</button></div>}
+      {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" disabled={sending} onClick={() => again(asked.date, said)}>다시 확인</button></div>}
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} onSignedOut={onSignedOut} />}
     </Card>
     {found && (
-      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code) => {
+      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code, why) => {
         if (FROZEN[code]) {
           box.current!.focus({ preventScroll: true }) // 누른 버튼이 사라짐
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음
-        } else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, '그사이 견적이 바뀌었어요. 비교표에서 바뀐 견적을 확인해 주세요.')
-        else if (code === 'NOT_FOUND') again(found.assumedOrderDate)
+        } else if (code === 'REVIEW_VERSION_STALE') again(found.assumedOrderDate, why ?? '그사이 견적이 바뀌었어요. 비교표에서 바뀐 견적을 확인해 주세요.')
+        else if (code === 'NOT_FOUND') again(found.assumedOrderDate, why)
         else return false
         return true
+      }} onSending={setSending} onSelected={(text) => {
+        onGone() // 위의 표와 진행 상태도 바뀜
+        if (!box.current) return // 그사이 카드가 사라짐
+        lock('ALREADY_SELECTED')
+        setSelected(text)
       }} onSignedOut={onSignedOut} />
     )}
     </>

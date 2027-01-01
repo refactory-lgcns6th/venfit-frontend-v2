@@ -88,11 +88,14 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
 
 test('파일을 받을 수 있을 때만 새 탭을 엶', async () => {
   const opened: string[] = []
-  let tab: object | null = {}
+  const page: { opener?: null } = {}
+  let tab: object | null = page
   Object.assign(globalThis, { window: { open: (url: string) => { opened.push(url); return tab } } })
-  mock.method(globalThis, 'fetch', async () => ({ ok: false, type: 'opaqueredirect', body: null })) // 저장소 주소로 넘어가는 응답
+  const f = mock.method(globalThis, 'fetch', async (_url: string, _init: RequestInit) => ({ ok: false, type: 'opaqueredirect', body: null }) as unknown as Response) // 저장소 주소로 넘어가는 응답
   await download('/f/0')
   assert.deepEqual(opened, ['/api/v1/f/0'])
+  assert.equal(f.mock.calls[0].arguments[1]!.redirect, 'manual')
+  assert.equal(page.opener, null)
   tab = null
   await assert.rejects(download('/f/0'), { code: 'BLOCKED' })
   mock.restoreAll()

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { download, type ApiError } from './api'
+import { download, goneOf, type ApiError } from './api'
 
 // 파일을 하나씩 받음. 진행과 오류는 status에 보임
-export function useDownload(onSignedOut: () => void) {
+export function useDownload(onSignedOut: () => void, onGone: () => void) { // onGone: 파일이 있던 글도 볼 수 없게 됐을 수 있음
   const [file, setFile] = useState<{ busy?: true; error?: string }>({})
   const take = async (path: string, name: string) => {
     if (file.busy) return
@@ -14,6 +14,7 @@ export function useDownload(onSignedOut: () => void) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       setFile({ error: `${name}: ${message}` })
+      if (goneOf(e as ApiError, '')) onGone()
     }
   }
   const status = (

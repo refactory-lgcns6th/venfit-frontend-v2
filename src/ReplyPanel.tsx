@@ -73,7 +73,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       setAnswer(code === 'NOT_FOUND' ? {} : { error: message })
-      if (code === 'NOT_FOUND') reread() // 회신도 볼 수 없게 됐는지 확인함
+      if (goneOf(e as ApiError, '')) reread() // 회신도 볼 수 없게 됐는지 확인함
     }
   }
 
@@ -88,7 +88,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
         {answer.saving && <p className="muted">저장하고 있어요.</p>}
         {!gone && needsReply && answer.error && <p className="err">{answer.error}</p>}
         {replies && unsure && <p>아직 확인하지 못한 회신이 있을 수 있어요. 확인할 때까지 미회신으로 처리하지 않고 독촉 메일도 보내지 않아요.</p>}
-        {replies?.length === 0 && !unsure && <p className="muted">아직 받은 회신이 없어요.</p>}
+        {replies?.length === 0 && !unsure && state !== 'failed' && <p className="muted">아직 받은 회신이 없어요.</p>}
       </div>
       {needsReply && !readOnly && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
       {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
@@ -104,7 +104,7 @@ function ReplyItem({ reply, onGone, onSignedOut }: { reply: Reply; onGone: () =>
   const [failed, setFailed] = useState<{ gone?: Gone }>()
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
-  const file = useDownload(onSignedOut)
+  const file = useDownload(onSignedOut, () => { setTries((n) => n + 1); onGone() })
   const type = typeOf(reply)
   const when = receivedOf(reply.receivedAt)
   const label = open ? '본문 접기' : '본문 보기'

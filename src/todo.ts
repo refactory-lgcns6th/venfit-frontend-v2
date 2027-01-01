@@ -1,4 +1,5 @@
-import { more, whenOf } from './conversations.ts'
+import { more } from './conversations.ts'
+import { whenOf } from './format.ts'
 
 // 기한이 급한 묶음부터(U-030)
 const GROUPS = ['OVERDUE', 'DUE_TODAY', 'UPCOMING', 'NO_DUE'] as const

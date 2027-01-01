@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { whenOf } from './conversations'
+import { whenOf } from './format'
 import { lackingOf, nameOf, type Draft } from './draft'
 import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, WAITING, type Result } from './submit'
 import { useResult } from './useResult'

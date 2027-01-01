@@ -29,6 +29,38 @@ for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라�
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
 
+// /chat/line-1002처럼 열면 그 품목의 대화임. 번호마다 추천 결과가 다르고 나머지는 3곳을 추천함. line-1016은 품목이 둘임
+const runOf = (n: number) => {
+  const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict) => ({ criterionKey: 'mock', criterionSource: 'BASE', isRequired: false, verdict, reason: '가짜 판정' }))
+  const all = [
+    ['한빛정밀', true, 'TRADABLE', 'VERIFIED', 4, judge(5, 0, 0), '요청 규격이 모두 일치하고 같은 품목을 납품한 실적이 있음'],
+    ['대성기공', true, 'TRADABLE', 'PARTIAL', 3, judge(4, 0, 1), '규격 4개 중 3개가 일치함. 표면 처리 방식은 견적요청에서 확인이 필요함'],
+    ['새론테크', false, 'UNREGISTERED', 'VERIFIED', 4, judge(3, 1, 1), '규격은 모두 일치하지만 거래 실적이 없음'],
+    ['미래하이텍', false, 'UNREGISTERED', 'PENDING', null, judge(3, 0, 2), '규격 대조를 마치지 못해 나머지 조건으로 평가함'],
+    ['동서볼트', true, 'TRADABLE', 'NOT_MATCHED', 0, judge(2, 2, 1), '대체 규격만 취급해 확인이 필요함'],
+  ].map(([vendorName, isExistingSupplier, erpTradingStatus, specMatch, matchedSpecCount, judgments, reason], i) => ({ evalCandidateId: `c${i}`, vendorId: i + 1, vendorName, isExistingSupplier, erpTradingStatus, status: 'RECOMMENDABLE', rank: i + 1, shownRound: 1, reason, specMatch, matchedSpecCount, totalSpecCount: 4, judgments }))
+  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: [], exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: null, vendors: all.slice(0, 3) }
+  const none = { result: 'NONE', vendors: [] }
+  if (n === 1002) return { ...run, hasMore: true, vendors: all }
+  if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
+  if (n === 1007 && !searched.has(n)) { searched.add(n); return { ...run, status: 'EVALUATING', result: null, exclusions: [], vendors: [] } } // 다음 조회부터 끝나 있음
+  if (n === 1010) return { ...run, ...none }
+  if (n === 1011) return { ...run, ...none, result: 'LOOKUP_FAILED', exclusions: [] }
+  if (n === 1014) return { ...run, ...none, status: 'STOPPED', result: null, exclusions: [] }
+  return n === 1013 ? undefined : run
+}
+const searched = new Set<number>()
+
+const lineIdsOf = (id: string) => id === 'line-1016' ? [id, `${id}-2`] : id.startsWith('line-') ? [id] : []
+
+// 품목 대화는 처음 열 때 만듦
+const openLine = (id: string) => {
+  if (!lineIdsOf(id).length) return
+  const log: Message[] = [{ chatMessageId: randomUUID(), turnId: id, role: 'USER', content: `PR-2026-${id.slice(5)} 업체 추천해 줘`, refs: null, createdAt: new Date().toISOString() }, { chatMessageId: randomUUID(), turnId: id, role: 'ASSISTANT', content: '추천 결과를 정리했어요. 업체를 확인해 주세요.', refs: null, createdAt: new Date().toISOString() }]
+  chats.set(id, log)
+  return log
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
   const cookies = req.headers.cookie ?? ''
@@ -56,11 +88,11 @@ createServer(async (req, res) => {
       return json(200, { data: found.slice(from, from + 10), meta: { nextCursor: from + 10 < found.length ? String(from + 10) : null, partial: process.env.MOCK_LIST === 'partial' } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
-    const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id)
+    const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id) ?? openLine(id)
     if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
     if (req.method === 'GET' && !messages) {
       const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
-      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: [], resumable: false } })
+      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: lineIdsOf(id).map((purchaseRequestLineId) => ({ purchaseRequestLineId, status: 'RECOMMEND', asOf: new Date().toISOString() })), resumable: false } })
     }
     if (req.method === 'POST' && messages) {
       const { clientMessageId, text } = await readJson(req) as { clientMessageId: string; text: string }
@@ -89,6 +121,19 @@ createServer(async (req, res) => {
       event('turn.completed', {})
       return res.end()
     }
+  }
+
+  const recommendation = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation$/)
+  if (recommendation && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const n = Number(recommendation[1])
+    if (n === 1004) return fail('ERP_UNAVAILABLE', '추천 결과를 불러오지 못했습니다.')
+    if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
+    const run = runOf(n)
+    const again = { ...runOf(1), evalRunId: 'again', trigger: 'EVIDENCE_REQUEST', status: n === 1006 ? 'COLLECTING' : 'FAILED', result: null, vendors: [] }
+    return json(200, { data: { runs: run ? n === 1006 || n === 1012 ? [again, run] : [run] : [], selectedVendorIds: [], mirrorVersion: 1 } })
   }
 
   switch (`${req.method} ${url.pathname}`) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, goneOf, loginUrl, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
@@ -64,4 +64,12 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
   assert.equal(init.headers!['Idempotency-Key' as never], 'k1')
   assert.deepEqual(JSON.parse(init.body as string), { clientMessageId: 'k1', text: '볼트' })
   assert.deepEqual(events, ['받음', 'turn.completed'])
+})
+
+test('볼 수 없는 대상을 조회 실패와 구분하고, 망이 막힌 때만 다시 조회하게 함', () => {
+  assert.match(goneOf({ code: 'NOT_FOUND' }, '이 메일을')!.text, /^이 메일을 볼 수 없어요/)
+  assert.match(goneOf({ code: 'FORBIDDEN' }, '이 메일을')!.text, /^이 메일을 볼 권한이 없어요/)
+  assert.match(goneOf({ code: 'NETWORK_NOT_ALLOWED' }, '이 메일을')!.text, /VPN/)
+  assert.deepEqual(['NOT_FOUND', 'FORBIDDEN', 'NETWORK_NOT_ALLOWED'].map((code) => goneOf({ code }, '')!.again), [undefined, undefined, true])
+  assert.equal(goneOf({ code: 'ERP_UNAVAILABLE' }, '이 메일을'), undefined)
 })

@@ -4,6 +4,7 @@ import { Composer } from './Composer'
 import { afterLoadError, afterSendError } from './failure'
 import { today } from './Home'
 import { BuyerHome, RequesterHome } from './FirstScreen'
+import { RecommendCard } from './RecommendCard'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
 const SUGGESTIONS: Record<Channel, string[]> = {
@@ -31,6 +32,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
+  const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
+  const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
 
@@ -48,6 +51,8 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       const c = await api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(id.current!)}`, { signal })
       dropSending() // 로그인이 살아 있어 앞서 보낸 글은 되돌릴 일이 없음
       setLines(c.messages.map((m) => ({ id: m.chatMessageId, from: m.role === 'USER' ? 'user' : 'venfit', text: m.content })))
+      setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
+      setReads((n) => n + 1)
       setPhase(c.isReadOnly ? 'closed' : 'idle')
       if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
       else if (c.messages.at(-1)?.role === 'USER') setFailure({ text: '아직 답변이 없어요. 만드는 중일 수 있으니 잠시 뒤 다시 불러와 주세요.', calm: true, action: { label: '다시 불러오기', run: load } })
@@ -55,6 +60,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       if (signal.aborted) return
       const e = error as ApiError
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      setReads((n) => n + 1) // 볼 수 없게 된 대화면 카드도 다시 확인해 가림
       const { phase, text, again } = afterLoadError(e)
       setPhase(phase)
       setFailure({ text, action: again && { label: '다시 불러오기', run: load } })
@@ -88,10 +94,12 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
         }
       }
       if (!completed) throw new ApiError('CUT', '')
+      setReads((n) => n + 1)
       setPhase('idle')
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
       const reload = { label: '다시 불러오기', run: load }
+      setReads((n) => n + 1) // 멈추거나 끊겨도 추천은 바뀌었을 수 있음
       setPhase('idle')
       if (signal.aborted) {
         dropSending()
@@ -148,16 +156,17 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
     if (stick.current) t.scrollTop = t.scrollHeight
     lastTop.current = t.scrollTop
   }, [lines, phase, failure])
-  // 입력창이 커져 대화 영역이 줄어도 마지막 줄이 가려지지 않게 함
+  // 입력창이 커지거나 카드가 늘어나도 마지막 줄이 가려지지 않게 함
   useEffect(() => {
     const t = thread.current!
     const resized = new ResizeObserver(() => { if (stick.current) t.scrollTop = t.scrollHeight })
     resized.observe(t)
+    resized.observe(t.firstElementChild!) // 위쪽 카드가 늦게 커져도 마지막 줄을 따라감
     return () => resized.disconnect()
   }, [])
 
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
-  const fresh = !lines.length && phase === 'idle' && !failure
+  const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
   const title = lines.find((l) => l.from === 'user')?.text ?? (phase === 'loading' ? '' : '새 대화')
   return (
@@ -166,6 +175,7 @@ export function Chat({ me, channel, conversationId, onCreated, onTurnEnd, onSign
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}</div></div>)}

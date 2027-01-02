@@ -36,7 +36,7 @@ export function FixForm({ empNo, quote, closed, onChanged, onGone, onSignedOut }
   }
   useEffect(() => {
     if (saving || !kept || !alreadyMarked(quote, kept)) return
-    if (box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true })
+    if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }) // 고칠 수 없는 견적이면 아직 칸이 없음
     change()
     setResult({ text: `${NAMES[kept.name]}: 맞지 않는 값으로 표시돼 있어요.` })
   }, [quote, saving])
@@ -46,7 +46,7 @@ export function FixForm({ empNo, quote, closed, onChanged, onGone, onSignedOut }
     if (!fix || lack || fixing.has(quoteId)) return
     box.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
     setSaving(true)
-    setResult(undefined)
+    change(fix) // 저절로 정한 답도 남겨, 저장하는 사이 견적이 바뀌어도 같은 내용으로 다시 보냄
     const end = (next: Result) => {
       unseen.set(quoteId, next)
       setResult(next)

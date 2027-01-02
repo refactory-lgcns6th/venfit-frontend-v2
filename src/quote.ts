@@ -1,3 +1,4 @@
+import type { ApiError } from './api'
 import { amount } from './format.ts'
 
 export type Mismatch = { name: string; mailValue: string | null; mailLocation: string | null; pdfValue: string | null; pdfLocation: string | null }
@@ -37,6 +38,7 @@ export type Quote = {
 
 export const BASIS: Record<string, string> = { BUSINESS_DAYS: '영업일', CALENDAR_DAYS: '달력일', UNKNOWN: '영업일인지 달력일인지 확인 안 됨' }
 
+// 담당자가 고칠 수 있는 항목이기도 함
 export const NAMES: Record<string, string> = {
   itemMatch: '품목 일치', rawItemText: '품목', quotedQty: '수량', uom: '단위', finalAmount: '최종 금액', unitPrice: '단가', deliveryDate: '납기일', leadTimeDays: '납기 일수', leadTimeBasis: '영업일·달력일', deliveryRaw: '납기 원문',
   moq: '최소 주문', priceTerms: '가격 조건', paymentTerms: '결제 조건', validUntil: '유효기한', vendorQuoteNo: '견적번호',
@@ -125,3 +127,28 @@ export function rowsOf(q: Quote, today: string): Row[] {
     ].filter((n) => !!n) as string[] }]
   })
 }
+
+const LOCKED: Record<string, string> = {
+  SOURCE_SELECTION_LOCKED: '최종 검토나 ERP 전송에 쓴 견적이라',
+  ALREADY_SELECTED: '업체를 이미 선정한 품목이라',
+  LINE_CLOSED: '끝난 업무라',
+}
+export const lockedOf = ({ code, message }: Pick<ApiError, 'code' | 'message'>, what: string) => LOCKED[code] ? `${LOCKED[code]} ${what} 바꿀 수 없어요.` : message
+
+// U-127로 보낼 값. 칸을 비워 둔 채로도 쓰던 글로 남김
+export type Fix = { name: string; status?: 'BUYER_CONFIRMED' | 'MISMATCH'; value: string; evidence: string }
+// 첨부 없이 본문으로 온 견적은 읽지 못했어도 담당자가 본문을 보고 채울 수 있음
+export const fixable = (q: Pick<Quote, 'status' | 'convertStatus' | 'sourceDocId' | 'sourceCandidates'>) =>
+  isRead(q) ? q.status !== 'SUPERSEDED' : q.status === 'EXTRACT_FAILED' && !q.sourceDocId && !q.sourceCandidates.length && q.convertStatus !== 'BLOCKED'
+const marked = (q: Pick<Quote, 'mismatches'>, { name }: Fix) => q.mismatches.some((m) => m.name === name)
+// 맞지 않다고 표시하려던 항목이 이미 표시됨. 응답을 받지 못했어도 저장된 것
+export const alreadyMarked = (q: Pick<Quote, 'mismatches'>, f: Fix) => f.status === 'MISMATCH' && marked(q, f)
+// 확인한 값만 받음. 이미 다르다고 나온 값을 다시 표시하면 본문과 PDF의 값이 지워지고, 읽지 못한 견적은 맞지 않다고 표시할 값이 없음. 담당자가 이미 고른 답은 바꾸지 않음
+export const onlyConfirm = (q: Pick<Quote, 'status' | 'mismatches'>, f: Fix) => f.status !== 'MISMATCH' && (!isRead(q) || marked(q, f))
+export function lackOf(f: Fix) {
+  if (!f.name) return '고칠 항목을 골라 주세요.'
+  if (!f.status) return '맞는 값을 확인했는지, 맞지 않는 값인지 골라 주세요.'
+  if (f.status === 'BUYER_CONFIRMED' && f.name !== 'itemMatch' && !f.value.trim()) return '확인한 값을 넣어 주세요.'
+  return f.evidence.trim() ? undefined : '확인한 근거를 써 주세요.'
+}
+export const patchOf = ({ name, status, value, evidence }: Fix) => ({ fields: [{ name, status, ...(status === 'BUYER_CONFIRMED' && { value: name === 'itemMatch' || value.trim() }), evidence: evidence.trim() }] })

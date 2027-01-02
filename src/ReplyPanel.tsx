@@ -33,6 +33,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
   const [answer, setAnswer] = useState<{ saving?: true; done?: true; error?: string }>({})
+  const [fixes, setFixes] = useState(0)
   const [linked, setLinked] = useState<string>() // 방금 연결했거나 볼 수 없게 된 회신의 안내
   const top = useRef<HTMLDivElement>(null)
   const again = useRef<HTMLButtonElement>(null)
@@ -128,7 +129,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         <ul className="evs">
           {replies.map((r) => (
             <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut}>
-              {!!r.quoteIds.length && <QuoteView quoteIds={r.quoteIds} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} closed={closed} changes={changes} onGone={refresh} onSignedOut={onSignedOut} />}
+              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
             </ReplyItem>
           ))}
         </ul>

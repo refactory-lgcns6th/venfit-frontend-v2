@@ -444,7 +444,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} rfq={rfq} sync={sync} onSearchMore={canFind && run && !reading ? () => !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
+    <RfqCard empNo={empNo} rfq={rfq} sync={sync} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={sync} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {

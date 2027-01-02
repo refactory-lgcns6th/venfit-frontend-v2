@@ -56,7 +56,7 @@ function DeadlineForm({ empNo, rfq, sync, open, onSearchMore, onChanged, onLeave
   const path = pathOf(rfq)
   const [draft, setDraft] = useState<Draft>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? EMPTY) // 닫기 전에 쓰던 값
   const [gone, setGone] = useState<string>()
-  const { box, saving, status, save, say } = useQuoteSave(path, open, { onChanged, onGone: setGone, onSignedOut }, TARGET)
+  const { box, saving, status, said, save, say } = useQuoteSave(path, open, { onChanged, onGone: setGone, onSignedOut }, TARGET)
   const search = useRef(onSearchMore) // 저장하는 사이 다른 추천을 시작했을 수 있음
   search.current = onSearchMore
   const id = useId()
@@ -79,7 +79,7 @@ function DeadlineForm({ empNo, rfq, sync, open, onSearchMore, onChanged, onLeave
     setDraft(next)
     keepUnsent(empNo, path, next === EMPTY ? '' : JSON.stringify(next))
   }
-  const edit = (next: Partial<Draft>) => change({ ...draft, ...next })
+  const edit = (next: Partial<Draft>) => change({ ...draft, ids: picked, ...next }) // 쓰는 사이 기한이 지난 업체가 저절로 골라지지 않게 함
   const done = (count: number) => {
     sent.delete(path)
     change(EMPTY)
@@ -102,15 +102,17 @@ function DeadlineForm({ empNo, rfq, sync, open, onSearchMore, onChanged, onLeave
       if (extending) return done(ids.length)
       change(EMPTY)
       if (action === 'REVIEW_RECEIVED') return '받은 견적으로 진행하기로 했어요. 추천 업체 카드에서 견적 비교하기를 눌러 주세요.'
-      if (box.current) onLeave()
-      return search.current?.() ? '추가 후보를 찾고 있어요.' : '추가 후보를 찾기로 했어요. 추천 업체 카드에서 추가 후보 찾기를 눌러 주세요.'
+      // 패널을 닫았거나 메시지를 쓰고 있으면 저절로 찾지 않음. 초점을 빼앗거나, 카드에서 누른 것과 겹쳐 두 번 찾을 수 있음
+      if (!box.current || document.activeElement?.closest('.composer') || !search.current?.()) return '추가 후보를 찾기로 정했어요. 아직 찾지 않았으면 추천 업체 카드에서 추가 후보 찾기를 눌러 주세요.'
+      onLeave()
+      return '추가 후보를 찾고 있어요.'
     })
   }
 
   return (
     <section className="panel-part" ref={box} tabIndex={-1} aria-label="회신 기한 정하기">
       {status}
-      {gone && <p className="err">{gone}</p>}
+      {gone && gone !== said && <p className="err">{gone}</p>}
       {!open && <p>이 업무에서는 이제 회신 기한을 바꿀 수 없어요.</p>}
       {open && !all.length && <p>회신 기한을 바꿀 수 있는 업체가 없어요.</p>}
       {open && !gone && !!all.length && (

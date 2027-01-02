@@ -50,10 +50,11 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
   }
   const close = () => {
     onPanel()
-    opener.current?.focus({ preventScroll: true })
+    const back = opener.current?.isConnected ? opener : box // 보는 사이 버튼이 사라졌을 수 있음
+    back.current?.focus({ preventScroll: true })
   }
   const replying = vendors.find((v) => v.mailed && replyKey(v.rfqVendorId) === panel)
-  const lost = /^(mail|reply)-/.test(panel ?? '') && !replying && !mails.some((m) => keyOf(m.draftId) === panel)
+  const lost = panel === DEADLINE ? !rfq || !vendors.length : /^(mail|reply)-/.test(panel ?? '') && !replying && !mails.some((m) => keyOf(m.draftId) === panel)
   useEffect(() => { if (lost) onPanel() }, [lost]) // 업체가 가려졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
   const waiting = extendable(rfq)
   if (!vendors.length) return null

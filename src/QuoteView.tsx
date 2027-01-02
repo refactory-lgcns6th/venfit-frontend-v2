@@ -5,7 +5,7 @@ import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
 import type { Aim } from './notifications'
 import { isBusy } from './Panel'
-import { comparedOf, fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { comparedOf, fixable, gathered, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { ReinquiryForm, type Asking } from './ReinquiryForm'
 import { dateOf } from './rfq'
 import { SourceForm } from './SourceForm'
@@ -36,7 +36,7 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [unsettled, setUnsettled] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'all' | 'some'>() // 일부만 읽지 못했으면 읽은 견적은 보여 줌
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
   const spot = useRef<HTMLDivElement>(null)
@@ -49,18 +49,20 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
     const stop = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     const read = (again?: true) => {
-      Promise.all([...quoteIds, ...others].map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
-        setUnsettled(all.some((q) => q.status === 'VERSION_CONFIRM_WAIT'))
-        setQuotes(all.slice(0, quoteIds.length).sort((a, b) => b.versionNo - a.versionNo))
-        setFailed(false)
-        if (all.some(waiting)) timer = setTimeout(read, REREAD, true)
-      }, (e: ApiError) => {
+      void Promise.allSettled([...quoteIds, ...others].map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
         if (stop.signal.aborted) return
-        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        const gone = goneOf(e, '이 견적을')
+        const errors = all.map((r) => r.status === 'rejected' ? r.reason as ApiError : undefined)
+        if (errors.some((e) => e?.code === 'AUTH_REQUIRED')) return onSignedOut()
+        const gone = errors.slice(0, quoteIds.length).map((e) => e && goneOf(e, '이 견적을')).find(Boolean)
         if (gone) return onGone(gone.text)
-        if (again) timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인함
-        else setFailed(true)
+        const got = all.flatMap((r) => r.status === 'fulfilled' ? r.value : [])
+        const missed = errors.some((e) => e && !goneOf(e, ''))
+        if (missed && again) timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인함
+        if (!got.some((q) => quoteIds.includes(q.quoteId))) return again ? undefined : setFailed('all')
+        setUnsettled((now) => got.some((q) => q.status === 'VERSION_CONFIRM_WAIT') || (missed && now))
+        setQuotes((now) => gathered(quoteIds, got, now))
+        setFailed((now) => missed && (now || !again) ? 'some' : undefined)
+        if (!(missed && again) && got.some(waiting)) timer = setTimeout(read, REREAD, true)
       })
     }
     void Promise.all(changing.values()).then(() => { if (!stop.signal.aborted) read() })
@@ -80,13 +82,13 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
   const text = open ? '견적 내용 접기' : '견적 내용 보기'
   return (
     <>
-      <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${label} ${text}`} onClick={() => { setQuotes(undefined); setFailed(false); setOpen(!open) }}>{text}</button></p>
+      <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${label} ${text}`} onClick={() => { setQuotes(undefined); setFailed(undefined); setOpen(!open) }}>{text}</button></p>
       <div role="status">
         {open && !quotes && !failed && <p className="muted">견적을 불러오고 있어요.</p>}
-        {open && failed && <p className="err">{quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.'}</p>}
+        {open && failed && <p className="err">{failed === 'some' ? '이 업체의 견적 일부를 불러오지 못했어요.' : quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.'}</p>}
         {open && quotes && <span className="sr">{quotes.some(waiting) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
       </div>
-      {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(false); setTries((n) => n + 1) }}>다시 확인</button></p>}
+      {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(undefined); setTries((n) => n + 1) }}>다시 확인</button></p>}
       {open && quotes?.map((q, i) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (
@@ -101,7 +103,7 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
             {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled && (!late || comparedOf(q))} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <SourceForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
-            {!readOnly && !closed && i === 0 && asking && <ReinquiryForm quote={q} asking={asking} />}
+            {!readOnly && !closed && i === 0 && quotes.length === quoteIds.length && asking && <ReinquiryForm quote={q} asking={asking} />}
           </div>
         )
       })}

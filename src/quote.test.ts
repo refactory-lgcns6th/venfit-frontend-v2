@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alreadyMarked, askableOf, comparedOf, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, askableOf, comparedOf, fixable, gathered, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -19,6 +19,14 @@ test('유효한 견적과 쓸 수 없는 견적을 이유와 함께 구분함', 
   assert.equal(standingOf({ ...quote, status: 'SUPERSEDED' }), '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.')
   assert.equal(new Set(['VALID', 'SUPERSEDED', 'VERSION_CONFIRM_WAIT', 'EXTRACT_FAILED', 'REVIEWING', 'INCOMPLETE'].map((status) => standingOf({ ...quote, status }))).size, 6)
   assert.equal(titleOf({ versionNo: 2, relation: 'REVISED' }), '수정 견적 · 2번째')
+})
+
+test('읽지 못한 견적이 있어도 읽은 견적은 보여 줌', () => {
+  const [a, b, a2] = [{ ...quote, quoteId: 'a' }, { ...quote, quoteId: 'b', versionNo: 2 }, { ...quote, quoteId: 'a', status: 'SUPERSEDED' }]
+  assert.deepEqual(gathered(['a', 'b'], [a, b]), [b, a])
+  assert.deepEqual(gathered(['a', 'b'], [a]), [a])
+  assert.deepEqual(gathered(['a', 'b'], [a2], [b, a]), [b, a2])
+  assert.deepEqual(gathered(['a'], [b]), [])
 })
 
 test('확인하지 못한 값은 남기고, 견적서에 없어도 되는 값은 뺌', () => {

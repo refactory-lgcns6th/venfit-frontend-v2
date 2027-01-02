@@ -124,6 +124,7 @@ a { color: inherit; text-decoration: none; }
 .main { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
 .col { width: 100%; max-width: 780px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 22px; }
 .top { display: flex; align-items: center; gap: 10px; flex: none; height: 56px; padding: 0 22px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.top:focus { outline: none; }
 .top h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top span { flex: none; }
 .top .mono { flex: 0 99 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 제목보다 먼저 줄어듦. 패널을 연 좁은 창에서 버튼이 잘리지 않게 함 */
@@ -159,6 +160,7 @@ button.todo-row:hover { background: var(--bg); }
 .msg-ai .note, .msg-user + .note { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .msg-user + .note { align-self: flex-end; margin: -14px 0 0; }
 .msg-ai .btn { margin-top: 10px; }
+.msg-ai > div > .btn + .btn { margin-left: 8px; }
 .msg-ai.error p { color: var(--risk); }
 .shimmer { background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 35%, var(--shimmer-hi) 50%, var(--ink) 65%, var(--ink) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.2s linear infinite; font-size: 14.5px; font-weight: 500; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
@@ -293,6 +295,7 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .v.unk { color: var(--ink-2); } .v.unk::before { width: 7px; height: 7px; border: 1.5px dashed var(--muted); }
 
 p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
+.msg-ai .card + p:not(.note) { margin-top: 14px; }
 
 /* 구매요청 초안과 품목 고르기 */
 .items, .picks { margin: 0; padding: 0; list-style: none; }

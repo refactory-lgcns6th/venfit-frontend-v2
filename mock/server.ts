@@ -23,11 +23,13 @@ type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTAN
 const chats = new Map<string, Message[]>()
 type Summary = { conversationId: string; lastActiveAt: string; isReadOnly: boolean; linkStatus: string; prNos: string[]; items: { itemCode: string; itemName: string }[]; hasActiveWork: boolean }
 const summaries = new Map<string, Summary>()
+const paused = new Set<string>() // 이어 쓸 수 있는 대화. 읽기 전용인 것과 쓸 수 있는 것이 하나씩임
 // 지난 대화. MOCK_LIST=empty면 없음, partial이면 일부 실패, fail이면 조회 실패
 for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라스 리프트 핀', '진공 오링', '세라믹 히터', '육각볼트 M8', '리니어 가이드', '볼 스크류', '에어 실린더', '압력 센서', '쿼츠 튜브', '필터 카트리지', '서보 모터', '커플링', '베어링 6204', '석영 윈도우']).entries()) {
   const conversationId = randomUUID()
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
   const registered = i % 5 !== 1
+  if (i === 6 || i === 7) paused.add(conversationId)
   summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
 }
@@ -363,10 +365,10 @@ createServer(async (req, res) => {
     return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, lines: [{ purchaseRequestLineId: `line-${at}`, erpItemCode: found.items[0].itemCode, itemName: found.items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', rfqVendorStatuses: [...rfqOf(1000 + at).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + at}-${id}`, vendorId: id, vendorName: nameOf(id), status })) }] } })
   }
 
-  const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages)?)?$/)
+  const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)
   if (chat) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const [, id, messages] = chat
+    const [, id, sub] = chat
     if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (req.method === 'POST' && !id) {
       const conversationId = randomUUID()
@@ -386,11 +388,16 @@ createServer(async (req, res) => {
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id) ?? openLine(id)
     if (!log) return fail('NOT_FOUND', '대화를 찾을 수 없습니다.')
-    if (req.method === 'GET' && !messages) {
-      const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
-      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: lineIdsOf(id).map((purchaseRequestLineId) => ({ purchaseRequestLineId, status: 'RECOMMEND', asOf: new Date().toISOString() })), resumable: false } })
+    if (req.method === 'POST' && sub === '/resume') {
+      if (!paused.delete(id)) return fail('NOT_RESUMABLE', '이어 쓸 수 없는 업무입니다.')
+      summaries.get(id)!.isReadOnly = false
+      return json(200, { data: { conversationId: id, taskRunId: randomUUID(), stage: 'RECOMMEND' } })
     }
-    if (req.method === 'POST' && messages) {
+    if (req.method === 'GET' && !sub) {
+      const isReadOnly = id === 'readonly' || !!summaries.get(id)?.isReadOnly
+      return json(200, { data: { conversationId: id, isReadOnly, readOnlyReason: isReadOnly && !paused.has(id) ? '끝난 업무의 대화라 읽기만 할 수 있습니다.' : null, linkStatus: 'BEFORE_REGISTRATION', messages: log, currentStatus: lineIdsOf(id).map((purchaseRequestLineId) => ({ purchaseRequestLineId, status: 'RECOMMEND', asOf: new Date().toISOString() })), resumable: paused.has(id) } })
+    }
+    if (req.method === 'POST' && sub) {
       const { clientMessageId, text } = await readJson(req) as { clientMessageId: string; text: string }
       if (!clientMessageId || req.headers['idempotency-key'] !== clientMessageId) return fail('VALIDATION_FAILED', 'Idempotency-Key가 clientMessageId와 다릅니다.')
       if (text.includes('한도')) return fail('USAGE_LIMIT_REACHED', '이 구매요청에서 쓸 수 있는 사용량을 모두 썼습니다.')
@@ -433,6 +440,12 @@ createServer(async (req, res) => {
         event('message.delta', { text: part })
         await wait(40)
       }
+      // '되묻기'를 말하면 구매요청 후보를 보여 줌. '두 번'이면 질문이 둘임
+      const asks = text.includes('되묻기') ? ['어느 글라스 리프트 핀인가요?', '어느 세라믹 히터인가요?'].slice(0, text.includes('두 번') ? 2 : 1) : []
+      for (const [i, ask] of asks.entries()) {
+        event('message.delta', { text: `\n\n${ask}` })
+        event('target.choice', { candidates: [0, 2, 3].map((n) => ({ purchaseRequestId: `pr-${i * 3 + n}`, erpPrNo: n === 3 ? null : `PR-2026-${1000 + i * 3 + n}`, itemNames: [['글라스 리프트 핀', '세라믹 히터'][i], ...(n ? [] : ['진공 오링'])] })) })
+      }
       if (text.includes('용역')) {
         const unknown = text.includes('모름')
         const includedLines = [{ rawText: 'M8 볼트 100개', itemName: '육각볼트 M8', requestedQty: '100.000', requestedUom: 'EA', ...(text.includes('규격') && { specs: { category: ['볼트'], specList: [{ specName: '호칭', unit: null, categorical: 'M8' }] }, missingFields: ['specs', 'requestedDeliveryDate'] }) }, { rawText: '모터 한 대', itemName: '모터', requestedQty: unknown ? null : '1.000', requestedUom: unknown ? null : 'EA' }]
@@ -442,7 +455,7 @@ createServer(async (req, res) => {
       // '보류'나 '재개'를 말하면 버튼을 보여 줌. '전체'와 '두 품목'도 있음
       const n = Number(id.match(/^line-(\d+)$/)?.[1] ?? 1003)
       if (/보류|재개/.test(text)) for (const at of text.includes('두 품목') ? [n, n + 1] : [n]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target: text.includes('전체') ? `pr-${at}` : `line-${at}`, scope: text.includes('전체') ? 'PR' : 'LINE' })
-      say('ASSISTANT', answer)
+      say('ASSISTANT', [answer, ...asks].join('\n\n'))
       const summary = summaries.get(id)
       if (summary) summary.lastActiveAt = new Date().toISOString()
       event('turn.completed', {})

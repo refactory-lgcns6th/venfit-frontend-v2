@@ -3,7 +3,8 @@ import { api, ApiError, sendMessage, type Channel, type Conversation, type Me } 
 import { Composer } from './Composer'
 import { onlyPrOf, type ConversationSummary } from './conversations'
 import { afterLoadError, afterSendError } from './failure'
-import { Home, today } from './Home'
+import { today } from './Home'
+import { BuyerHome, RequesterHome } from './FirstScreen'
 import { RecommendCard } from './RecommendCard'
 import { UsagePanel } from './UsagePanel'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
@@ -12,7 +13,6 @@ const SUGGESTIONS: Record<Channel, string[]> = {
   REQUESTER: ['글라스 리프트 핀 20개 필요해요', '내 요청 진행 상황 알려 줘', '지난번이랑 같은 품목 또 필요해요'],
   BUYER: ['오늘 볼 일 정리해 줘', '구매요청 목록 보여 줘', '회신 기한 다가온 견적요청 알려 줘'],
 }
-const GREETING: Record<Channel, string> = { REQUESTER: '어떤 품목이 필요하세요?', BUYER: '안녕하세요' }
 const PROMISE: Record<Channel, string> = {
   REQUESTER: '등록 버튼을 누르기 전에는 ERP에 아무것도 올라가지 않아요.',
   BUYER: '메일 발송과 ERP 전송은 승인한 뒤에만 실행돼요.',
@@ -27,11 +27,12 @@ type Props = {
   conversationId?: string // 없으면 새 대화
   summary?: ConversationSummary | null // 없으면 찾는 중, null이면 찾지 못함
   onCreated: (conversationId: string) => void
+  alerted: number // 늘어나면 보던 대화는 그대로 두고 카드만 다시 읽음
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, alerted, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -143,7 +144,7 @@ export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEn
 
   // 맨 아래를 보고 있을 때만 새 글을 따라 내려감. 조금이라도 위로 올리면 멈춤
   const thread = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
+  const stick = useRef(!!conversationId) // 첫 화면은 위에서부터 보여 줌
   const lastTop = useRef(0)
   // 브라우저의 위치 보정은 위를 읽을 때만 씀. 따라 내려가는 중에 켜 두면 위로 올린 것으로 잘못 봄
   const anchor = () => { thread.current!.style.overflowAnchor = stick.current ? 'none' : 'auto' }
@@ -173,6 +174,7 @@ export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEn
   const prNo = onlyPrOf(summary)
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
+  const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
   const title = lines.find((l) => l.from === 'user')?.text ?? (phase === 'loading' ? '' : '새 대화')
   return (
     <main className="main">
@@ -182,11 +184,11 @@ export function Chat({ me, channel, conversationId, summary, onCreated, onTurnEn
         {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
       </header>
-      {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
+      {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
-          {fresh && <Home name={me.displayName} text={GREETING[channel]} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
+          {fresh && <FirstScreen name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads + alerted} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}</div></div>)}

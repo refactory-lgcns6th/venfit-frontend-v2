@@ -3,14 +3,16 @@ import { api, apiPage, type ApiError, type Conversation } from './api'
 import { type ConversationSummary } from './conversations'
 import { whenOf } from './format'
 import { IconBell } from './Icons'
-import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type AlertDetail, type Notification } from './notifications'
+import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Aim, type AlertDetail, type Notification } from './notifications'
+import { isBusy } from './Panel'
 
 const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
-export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
-  onOpen: (conversationId: string) => void
+export function NotificationPanel({ onChoose, onOpen, onDetail, onSignedOut }: {
+  onChoose: () => void // 앞 알림이 기다리던 견적은 열지 않음
+  onOpen: (conversationId: string, aim?: Aim) => void
   onDetail: (detail: AlertDetail) => void // 보던 대화 옆에 엶
   onSignedOut: () => void
 }) {
@@ -114,6 +116,7 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
 
   const choose = (n: Notification) => {
     finding.current?.abort()
+    onChoose()
     setNotes([])
     setToasts((all) => all.filter((t) => t.notificationId !== n.notificationId))
     if (!n.readAt) {
@@ -128,15 +131,19 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
     panel.current!.hidePopover()
     onDetail(detail)
   }
-  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창을 열거나 다른 화면으로 가면 그만둠
+  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창이나 패널을 열거나 다른 화면으로 가면 그만둠
   const find = async (n: Notification) => {
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
     const many = manyOf(n)
     if (many) return show(many)
     const here = location.pathname
+    const opened = document.querySelector('.panel')
     const lineId = lineOf(n)
-    const left = () => signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]')
+    const left = () => {
+      const panel = document.querySelector('.panel')
+      return signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]') || (!!panel && (panel !== opened || (panel.contains(document.activeElement) && isBusy())))
+    }
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
       const page = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
@@ -144,11 +151,18 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
       if (left()) return
       const result = resultOf(pr.erpPrNo, lineId, page, reads, n.targetRef?.draftId)
       if ('note' in result) return setNotes((all) => [...all, result.note])
-      if ('detail' in result) return show(result.detail)
+      if (!('open' in result)) return show(result.detail)
+      const quoteId = n.targetRef?.quoteId
+      const aim = quoteId && await api<Aim>('GET', `/quotes/${encodeURIComponent(quoteId)}`, { signal }).then(({ rfqVendorId }) => ({ quoteId, rfqVendorId }), (e) => {
+        const message = messageOf(e)
+        if (!left()) setNotes((all) => [...all, `견적을 열지 못했어요. ${message}`]) // 대화는 엶
+      })
+      if (left()) return
       panel.current!.hidePopover()
-      ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
-      onOpen(result.open)
-      document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
+      if (!isBusy()) (document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
+      onOpen(result.open, aim || undefined)
+      if (!isBusy()) document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
+      if (result.detail) show(result.detail)
     } catch (e) {
       if (signal.aborted) return
       const message = messageOf(e)

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
-import { answerQuotes } from './quotes.ts'
+import { answerQuotes, sentOf } from './quotes.ts'
 
 const users = {
   requester: { empNo: 'E1001', displayName: '신상혁', roles: ['REQUESTER'], erpScopes: ['erp.write'] },
@@ -374,7 +374,7 @@ createServer(async (req, res) => {
     const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
     if (late) rfq.late = true
     const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: names.get(vendorId) ?? '성진볼트', status: state, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'DRAFT_APPROVAL_WAIT' ? 'APPROVAL_WAIT' : 'DONE', sentAt: state === 'DRAFT_APPROVAL_WAIT' ? null : '2026-12-27T02:00:00Z' }] }))
-    return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null } })
+    return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
   }
 
   // U-050
@@ -442,7 +442,7 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - list.slice(0, i + 1).filter((d) => !d.conditions).length + (again ? 0 : 1) } })
   }
 
-  if (/^\/api\/v1\/(quotes|comparisons|final-reviews)\/|\/(comparisons|final-reviews|erp-transfers|erp-transfer-targets)$/.test(url.pathname)) {
+  if (/^\/api\/v1\/(quotes|comparisons|final-reviews|erp-transfers)\/|\/(comparisons|final-reviews|erp-transfers|erp-transfer-targets)$/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     const names = new Map(runOf(1002)!.vendors.map((v) => [v.vendorId, v.vendorName as string]))

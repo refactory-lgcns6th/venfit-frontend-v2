@@ -2,7 +2,7 @@ import type { ApiError } from './api'
 import { day, won } from './quote.ts'
 import { beforeRecord } from './task.ts'
 
-const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
+export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
 
 // 같은 내용을 다시 보내면 같은 키를 써서 한 번만 처리되게 함
 export function keyFor(keys: Map<string, string>, body: string) {

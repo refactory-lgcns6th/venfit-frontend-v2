@@ -4,6 +4,7 @@ import { Card } from './Card'
 import { whenOf } from './format'
 import { NOT_SELECTED } from './select'
 import { SelectCard } from './SelectCard'
+import { TransferCard } from './TransferCard'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
@@ -148,6 +149,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
       )}
       {locked && error && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => { onStay(); box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button></div>}
     </Card>
+    {picked && <TransferCard lineId={lineId} onStay={onStay} onSignedOut={onSignedOut} />}
     {!locked && review && !picked && ranked.length > 0 && (
       <SelectCard lineId={lineId} review={review} held={held} waiting={waiting} onReview={setReview} onStay={onStay} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
         if (!onRefused(code, NOT_SELECTED)) return false

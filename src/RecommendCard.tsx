@@ -221,6 +221,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     begin()
     setFound(undefined)
     setFresh(undefined)
+    if (dig.stuck?.text !== DIG_LIMIT) dig.recheck() // 앞서 거절된 안내를 지움. 조사 횟수는 돌아오지 않음
+    rerun.recheck()
     more.start({ evalRunId }, { evalRunId, before: vendors.length })
   }
   const digMore = (targets: { vendorId: number; metaCodes: string[] }[]) => {

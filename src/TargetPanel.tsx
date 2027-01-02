@@ -101,9 +101,10 @@ export function TargetPanel({ empNo, vendor, sync, readOnly, changes, mailing, o
           )}
           {!!old.length && (
             <section className="panel-part">
+              {/* 협상을 다시 시작하면 번호가 1부터 다시 매겨져 번호는 보이지 않음 */}
               <details>
                 <summary>이전 목표 {old.length}개</summary>
-                <ul className="evs">{old.map((t) => <li className="ev" key={t.draftVersionId}><div className="ev-top">v{t.versionNo}{t.approvedAt && <span className="ev-side">{whenOf(t.approvedAt)} 승인</span>}</div><p>{goalOf(t)}</p></li>)}</ul>
+                <ul className="evs">{old.map((t) => <li className="ev" key={t.draftVersionId}><div className="ev-top">{t.approvedAt ? `${whenOf(t.approvedAt)} 승인` : '승인하지 않음'}</div><p>{goalOf(t)}</p></li>)}</ul>
               </details>
             </section>
           )}

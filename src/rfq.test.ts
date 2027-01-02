@@ -111,6 +111,7 @@ test('협상 메일 초안의 안내는 협상 중인 업체에만 하고, 나�
   const noteOf = (r: Rfq, more = {}) => jobOf({ made: { ...made, seen: true, ...more }, held: false }, underway(r), '협상').note
   assert.match(noteOf(nego('NEGOTIATING', 'APPROVAL_WAIT'))!.text, /협상 메일 초안을 만들었어요/)
   assert.equal(noteOf(nego('NEGOTIATING'))!.again, true)
+  assert.match(askNoteOf({ running: false, held: false, made, unread: true }, undefined, '협상')!.text, /불러오지 못했어요/)
   assert.equal(noteOf(nego('NEGOTIATING', 'CLOSED'), { out: true }), undefined)
   assert.equal(noteOf(nego('NEGOTIATING', 'WRITING'), { out: true }), undefined) // 거절함
   assert.equal(noteOf(nego('NEGOTIATING', 'WRITING'))!.again, true) // 조회가 늦음

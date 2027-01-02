@@ -114,18 +114,18 @@ type Last = { draftId: string; unsent: boolean; writing?: boolean } // 거절한
 const isNew = (made: Ask, now?: Last) => !!now && !now.writing && (now.draftId !== made.before || now.unsent)
 export const seenIn = (rfq: Rfq | null, key: 'ask' | 'nego', made: Ask): Ask => ({ ...made, seen: true, ...(made.out || isNew(made, underway(rfq).find((v) => v.rfqVendorId === made.rfqVendorId)?.[key])) && { out: true } })
 // 업체의 재문의나 협상 메일 초안을 요청한 뒤의 안내. 보내지 못한 메일은 같은 초안을 고쳐 써서 번호가 그대로임. made는 초안을 다 쓴 요청이고 now는 조회한 마지막 메일
-export function askNoteOf({ running, stuck, made, held }: { running: boolean; stuck?: Stuck; made?: Ask; held: boolean }, now?: Last, what: FollowUp = '재문의'): Note | undefined {
+export function askNoteOf({ running, stuck, made, held, unread }: { running: boolean; stuck?: Stuck; made?: Ask; held: boolean; unread?: boolean /* 업체의 상태를 읽지 못함 */ }, now?: Last, what: FollowUp = '재문의'): Note | undefined {
   if (stuck && !(held && stuck.paused)) return { text: stuck.text, error: true, again: stuck.recheck }
   if (running) return { text: held ? `보류 중이에요. 재개하면 ${what} 메일 초안을 써요.` : `${what} 메일 초안을 쓰고 있어요.`, again: stuck?.recheck }
   if (!made) return
-  if (!isNew(made, now)) return made.out ? undefined : { text: `만든 ${what} 초안이 아직 나오지 않았어요.`, again: true } // 나왔다가 거절했거나 닫힌 초안은 기다리지 않음
+  if (!isNew(made, now)) return made.out ? undefined : { text: unread ? `${what} 메일 초안을 만들었는데 불러오지 못했어요.` : `만든 ${what} 초안이 아직 나오지 않았어요.`, again: true } // 나왔다가 거절했거나 닫힌 초안은 기다리지 않음
   return now!.unsent ? { text: `${what} 메일 초안을 만들었어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.` } : undefined
 }
 
 // 재문의나 협상 메일 초안을 쓰는 작업 하나. of는 안내할 업체, writing은 지금 쓰는 업체
-export function jobOf({ task, stuck, made, held }: { task?: { about: Ask }; stuck?: Stuck & { about: Ask }; made?: Ask; held: boolean }, vendors: ReturnType<typeof underway>, what: FollowUp) {
+export function jobOf({ task, stuck, made, held, unread }: { task?: { about: Ask }; stuck?: Stuck & { about: Ask }; made?: Ask; held: boolean; unread?: boolean }, vendors: ReturnType<typeof underway>, what: FollowUp) {
   const writing = task?.about ?? (made?.seen ? undefined : made) // 결과를 읽을 때까지 쓰는 중으로 봄
   const about = writing ?? stuck?.about ?? made
   const v = vendors.find((v) => v.rfqVendorId === about?.rfqVendorId && (what === '재문의' || v.negotiating)) // 끝난 협상의 일은 알리지 않음
-  return { what, writing: writing?.rfqVendorId, of: v?.rfqVendorId, name: v?.name, note: v && askNoteOf({ running: !!writing, stuck, made, held }, what === '재문의' ? v.ask : v.nego, what) }
+  return { what, writing: writing?.rfqVendorId, of: v?.rfqVendorId, name: v?.name, note: v && askNoteOf({ running: !!writing, stuck, made, held, unread }, what === '재문의' ? v.ask : v.nego, what) }
 }

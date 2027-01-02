@@ -300,8 +300,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const sent = underway(rfq)
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const jobs = [
-    { ...jobOf({ ...reinquiry, made: asked, held: !!held }, closed ? [] : sent, '재문의'), recheck: () => { onStay(); reinquiry.recheck(); reload() } },
-    { ...jobOf({ ...nego, made: mailed, held: !!held }, closed ? [] : sent, '협상'), recheck: () => { onStay(); nego.recheck(); reload() } },
+    { ...jobOf({ ...reinquiry, made: asked, held: !!held, unread: rfqFailed }, closed ? [] : sent, '재문의'), recheck: () => { onStay(); reinquiry.recheck(); reload() } },
+    { ...jobOf({ ...nego, made: mailed, held: !!held, unread: rfqFailed }, closed ? [] : sent, '협상'), recheck: () => { onStay(); nego.recheck(); reload() } },
   ]
   // 목표나 협상이 바뀌면 앞 초안의 안내를 지움
   const forgetNego = () => {

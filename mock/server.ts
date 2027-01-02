@@ -142,7 +142,7 @@ createServer(async (req, res) => {
   const cookies = req.headers.cookie ?? ''
   const loggedIn = cookies.includes('VENFIT_SESSION=mock')
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
-  const fail = (code: string, message: string, details: unknown[] = []) => json(status[code], { error: { code, message, details, traceId: 'mock' } })
+  const fail = (code: string, message: string, details: unknown[] = []) => json(status[code] ?? 409, { error: { code, message, details, traceId: 'mock' } })
 
   const alert = url.pathname.match(/^\/api\/v1\/notifications(?:\/(stream)|\/([^/]+)\/read)?$/)
   if (alert) {
@@ -604,7 +604,7 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - list.slice(0, i + 1).filter((d) => !d.conditions).length + (again ? 0 : 1) } })
   }
 
-  if (/^\/api\/v1\/(quotes|comparisons|final-reviews|erp-transfers)\/|\/(comparisons|final-reviews|erp-transfers|erp-transfer-targets)$/.test(url.pathname)) {
+  if (/^\/api\/v1\/(quotes|comparisons|final-reviews|erp-transfers)\/|\/(comparisons|final-reviews|erp-transfers|erp-transfer-targets|erp-transfer-drafts|post-handoff-quotes)$/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     const names = new Map(runOf(1002)!.vendors.map((v) => [v.vendorId, v.vendorName as string]))

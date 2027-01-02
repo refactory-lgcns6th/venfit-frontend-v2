@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
+import { undecidedOf, type AfterQuote } from './after'
+import { AfterQuotes } from './AfterQuotes'
 import { api, goneOf, type ApiError } from './api'
 import { Card } from './Card'
 import { whenOf } from './format'
 import { ReceiptForm } from './ReceiptForm'
 import { ResendForm } from './ResendForm'
 import { excludedOf, keyFor, unsure, type Targets } from './select'
-import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
+import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unaddedOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 type Done = { said?: string; error?: string; unread?: string } | void
@@ -14,6 +16,7 @@ const running = new Map<string, { what: string; done: Promise<Done> }>()
 const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
 
 const LOADING = 'ERP 접수 결과를 불러오고 있어요.'
+const LOST = '방금 요청이 처리됐는지도 확인하지 못했어요.'
 
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
 export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }: { lineId: string; held: boolean; /* 보류 중 */ from?: RefObject<HTMLElement | null>; /* 방금 선정한 카드 */ onStay: () => void; onGone: () => void; /* 위의 표도 볼 수 없게 됐을 수 있음 */ onSignedOut: () => void }) {
@@ -36,8 +39,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
     const doing = running.get(lineId)
     let ended: Done
     setBusy(doing?.what ?? LOADING)
-    setError(undefined)
-    setSaid(undefined)
+    if (doing) setSaid(undefined)
     Promise.resolve(doing?.done)
       .then((done) => {
         ended = done
@@ -47,6 +49,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       .then((data) => {
         setList(data.reverse()) // 오래된 전송부터 옴
         setStale(false)
+        setRound((n) => n + 1)
         setSaid(ended?.said)
         setError(ended?.error)
         setBusy(undefined)
@@ -55,8 +58,10 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         if (goneOf(e, '')) onGone()
         setStale(true)
-        setSaid(ended?.said)
-        setError(ended?.unread)
+        if (ended) { // 다시 불러오다 또 실패하면 앞서 알린 말을 남김
+          setSaid(ended.said)
+          setError(ended.unread)
+        }
         setBusy(undefined)
       })
     return () => stop.abort()
@@ -100,7 +105,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       lost = unsure(e as ApiError)
     }
     const error = failed
-    const unread = lost ? '방금 요청이 처리됐는지도 확인하지 못했어요.' : failed // 읽지 못하면 지금 결과를 보라고 안내할 수 없음
+    const unread = lost ? LOST : failed // 읽지 못하면 지금 결과를 보라고 안내할 수 없음
     try {
       const now = await api<Transfer>('GET', path)
       setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
@@ -150,6 +155,36 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
     return resentOf(status)
   }, (e) => unsentOf(e) + (unsure(e) ? ' 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : ''))
 
+  // 새 전송이 생길 수 있는 요청. 끝나면 전송을 모두 다시 읽음
+  const make = (what: string, work: () => Promise<string>, refused: (e: ApiError) => string) => {
+    hold()
+    setError(undefined)
+    const done = work().then((said): Done => ({ said }), (e: ApiError): Done => {
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const error = refused(e)
+      return { error, unread: unsure(e) ? LOST : error }
+    }).finally(() => running.delete(lineId))
+    running.set(lineId, { what, done })
+    setTries((n) => n + 1)
+  }
+
+  // U-130. 앞선 전송은 그대로 두고 새 전송을 만듦. 만들기만 하고 보내지 않음
+  const add = (rfqVendorId: string) => make('추가로 보낼 목록을 만들고 있어요.', async () => {
+    const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-drafts`
+    await api('POST', path, { body: { rfqVendorIds: [rfqVendorId] }, idempotencyKey: keyFor(keys, path + rfqVendorId + list!.length) })
+    return '추가로 보낼 목록을 만들었어요. 아직 보내지 않았어요.'
+  }, unaddedOf)
+
+  // U-066. 앞 전송을 끝낸 뒤 같은 이유로 다시 정하면 새 요청이어야 해서 맨 위 전송을 키에 넣음
+  const decide = (quote: AfterQuote, again: boolean, reason: string) => make('저장하고 있어요.', async () => {
+    const path = `/quotes/${encodeURIComponent(quote.quoteId)}/rehandoff-decision`
+    const body = { decision: again ? 'REAPPLY' : 'KEEP', reason }
+    await api('POST', path, { body, idempotencyKey: keyFor(keys, list![0].draftId + path + JSON.stringify(body)) })
+    return again ? `${quote.vendorName}의 새 견적으로 보낼 목록을 만들었어요. 승인해야 ERP로 보내요.` : `${quote.vendorName}의 새 견적은 보내지 않기로 했어요.`
+  }, undecidedOf)
+
+  const active = list?.some((t) => !['DONE', 'CLOSED'].includes(t.status)) ?? false
+  const addable = active || stale || !list ? [] : addableOf(list)
   const headOf = (t: Transfer) => (list!.length > 1 && t.approvedAt ? `${whenOf(t.approvedAt)}에 승인한 전송. ` : '') + stateOf(t)
   const unread = stale || list?.some((t) => t.status === 'EXECUTING' && !openOf(t)) // 아직 보내는 중이라 다시 물어볼 접수가 없음
   return (
@@ -166,7 +201,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         const typing = unknown.find((r) => r.handoffReceiptId === open)
         return (
           <Fragment key={t.draftId}>
-            {i > 0 && <div className="card-body"><p>{headOf(t)}</p></div>}
+            {i > 0 && <div className="card-part"><div className="card-body"><p>{headOf(t)}</p></div></div>}
             {t.receipts.length > 0 && (
               <div className="tbl-wrap">
                 <table>
@@ -195,6 +230,13 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
           </Fragment>
         )
       })}
+      {addable.length > 0 && (
+        <div className="card-part">
+          <div className="card-body"><p>ERP 거래처로 등록된 것을 확인하지 못해 보내지 않은 업체가 있어요. 그사이 등록됐으면 추가로 보낼 수 있어요.</p></div>
+          <div className="card-foot">{addable.map((v) => <button key={v.rfqVendorId} type="button" className="btn btn-sec" disabled={!!busy} onClick={() => add(v.rfqVendorId)}>{v.vendorName} 추가로 보낼 목록 만들기</button>)}</div>
+        </div>
+      )}
+      {!!list?.length && !stale && <AfterQuotes lineId={lineId} round={round} active={active} locked={!!busy} onStay={onStay} onRetry={hold} onGone={onGone} onDecide={decide} onSignedOut={onSignedOut} />}
       {unread && <div className="card-foot"><button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => { hold(); setTries((n) => n + 1) }}>다시 불러오기</button></div>}
     </Card>
   )

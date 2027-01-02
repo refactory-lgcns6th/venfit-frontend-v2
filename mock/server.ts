@@ -2,7 +2,7 @@
 // 실행: npm run mock. 로그인할 사람은 MOCK_USER로 고름(requester, buyer, norole). 오류는 MOCK_ME_ERROR=NETWORK_NOT_ALLOWED처럼 고름
 // 대화에서 '끊김', '한도', '장애', '긴 답'이 든 문장을 보내면 그 상황을 흉내 냄. /chat/readonly와 /chat/expired도 있음
 import { randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 
@@ -25,6 +25,22 @@ for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라�
   const registered = i % 5 !== 1
   summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
+}
+// 알림. 40초마다 하나씩 새로 옴. MOCK_ALERTS=empty면 없음, partial이면 일부 실패, error면 조회 실패
+type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+const kinds: [string, string, ...number[]][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 세라믹 히터의 납품 장소를 물었습니다.', 2], ['NEW_PR', '품목이 2개인 구매요청이 등록됐습니다.', 3, 4], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
+const alerts: Alert[] = []
+const streams = new Set<ServerResponse>()
+const alertMode = process.env.MOCK_ALERTS
+const notify = (at: number) => {
+  const [kind, message, ...lines] = kinds[alerts.length % kinds.length]
+  const alert: Alert = { notificationId: randomUUID(), kind, message, targetRef: lines.length ? { purchaseRequestLineIds: lines.map((i) => `line-${i}`) } : null, ...(lines.length && { purchaseRequestId: `pr-${lines[0]}` }), createdAt: new Date(at).toISOString(), readAt: null }
+  alerts.unshift(alert)
+  for (const s of streams) s.write(`event: ${kind}\nid: ${alert.notificationId}\ndata: ${JSON.stringify(alert)}\n\n`)
+}
+if (!alertMode) {
+  for (let i = 24; i > 0; i--) { notify(Date.now() - i * 5 * 3600_000); if (i > 3) alerts[0].readAt = alerts[0].createdAt }
+  setInterval(() => notify(Date.now()), 40_000)
 }
 const answered = new Map<string, string>() // clientMessageId → turnId
 let failedOnce = false
@@ -68,6 +84,62 @@ createServer(async (req, res) => {
   const loggedIn = cookies.includes('VENFIT_SESSION=mock')
   const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
   const fail = (code: string, message: string) => json(status[code], { error: { code, message, details: [], traceId: 'mock' } })
+
+  const alert = url.pathname.match(/^\/api\/v1\/notifications(?:\/(stream)|\/([^/]+)\/read)?$/)
+  if (alert) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    if (alert[2]) {
+      if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      const found = alerts.find((a) => a.notificationId === alert[2])
+      if (req.method !== 'POST' || !found) return fail('NOT_FOUND', '알림을 찾을 수 없습니다.')
+      found.readAt ??= new Date().toISOString()
+      return json(200, { data: { readAt: found.readAt } })
+    }
+    if (alertMode === 'error') return fail('ERP_UNAVAILABLE', '알림을 불러오지 못했습니다.')
+    if (alert[1]) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      res.write(': 연결됨\n\n')
+      streams.add(res)
+      return res.on('close', () => streams.delete(res))
+    }
+    const found = url.searchParams.get('unreadOnly') === 'true' ? alerts.filter((a) => !a.readAt) : alerts
+    const from = Math.max(0, found.findIndex((a) => a.notificationId === url.searchParams.get('cursor')) + 1)
+    const page = found.slice(from, from + 20)
+    return json(200, { data: page, meta: { nextCursor: from + 20 < found.length ? page.at(-1)!.notificationId : null, partial: alertMode === 'partial' } })
+  }
+
+  // MOCK_TODO=empty면 할 일 없음, partial이면 일부 실패, fail이면 조회 실패
+  const todo = process.env.MOCK_TODO
+  if (url.pathname === '/api/v1/briefing') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+    const task = (type: string, i: number, days?: number, vendorName?: string, onHold = false) => ({ type, purchaseRequestId: `pr-${i}`, purchaseRequestLineId: `line-${i}`, vendorName, dueAt: days === undefined ? undefined : new Date(Date.now() + days * 86400_000).toISOString(), nextAction: null, onHold })
+    const groups = todo === 'empty' ? { OVERDUE: [], DUE_TODAY: [], UPCOMING: [], NO_DUE: [] } : {
+      OVERDUE: [task('DEADLINE', 3, -1, '한빛정밀')],
+      DUE_TODAY: [task('VENDOR_QUESTION', 2, 0.001, '대성기공')],
+      UPCOMING: [task('APPROVAL_PENDING', 4, 2, '새론테크')],
+      NO_DUE: [task('REPLY_ARRIVED', 0, undefined, '미래하이텍'), task('RECOMMENDATION_DONE', 7, undefined, undefined, true), task('VENDOR_SELECTION_PENDING', 9), task('NEW_PR', 99)],
+    }
+    return json(200, { data: { groups, asOf: new Date().toISOString() }, meta: { partial: todo === 'partial', failedSources: todo === 'partial' ? ['REPLY_ARRIVED'] : [] } })
+  }
+  if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+    const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
+    return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
+  }
+
+  const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)$/)
+  if (pr && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const found = [...summaries.values()][Number(pr[1])]
+    if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
+    return json(200, { data: { purchaseRequestId: `pr-${pr[1]}`, erpPrNo: `PR-2026-${1000 + Number(pr[1])}`, lines: [{ purchaseRequestLineId: `line-${pr[1]}`, erpItemCode: found.items[0].itemCode, itemName: found.items[0].itemName }] } })
+  }
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages)?)?$/)
   if (chat) {

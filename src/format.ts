@@ -18,3 +18,4 @@ export function specValueOf({ unit, value, minValue, maxValue, categorical }: Sp
   const one = categorical ?? value
   return range || (one == null ? '값 없음' : `${one}${u}`)
 }
+export const momentOf = (at: string) => new Date(at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })

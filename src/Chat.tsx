@@ -294,7 +294,7 @@ export function Chat({ me, channel, conversationId, alerted, onCreated, onTurnEn
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads + alerted} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} lineId={lineId} changes={reads + alerted} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}

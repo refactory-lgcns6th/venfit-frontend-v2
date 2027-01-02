@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { evidenceOf, excludedOf, judgedOf, judgmentsOf, shownOf, specOf, stateOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, evidenceOf, excludedOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
-const vendor: Vendor = { vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
+const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNKNOWN', criterionKey = 'mock', isRequired = false) => ({ criterionKey, isRequired, verdict })
-const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, vendors: [vendor], ...change })
+const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, fallbackAckAt: null, vendors: [vendor], ...change })
 
 test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () => {
   const none = stateOf(run({ result: 'NONE', noneReason: 'NO_CANDIDATE', vendors: [] }))!
@@ -88,4 +88,58 @@ test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
   assert.match(evidenceOf({ evidenceId: 'e', referenceDate: today }).text, /^\d+년 \d+월 \d+일 기준$/)
   assert.equal(evidenceOf({ evidenceId: 'e', locator: '3쪽', capturedAt: '2020-01-01T00:00:00Z' }).text, '3쪽 · 2020년 1월 1일 수집')
+})
+
+test('거래 실적은 최근부터 보여 주고 ERP가 주지 않은 값을 구분함', () => {
+  const [recent, old] = tradesOf({ status: 'FOUND', records: [
+    { date: '2025-03-02', itemCode: null, itemName: '미확인', qty: '5.000', unitPrice: null, appliedAt: '2025-03-02' },
+    { date: '2026-10-05', itemCode: 'B-8', itemName: '육각볼트', qty: '1200.000', unitPrice: '85.50', leadTimeDays: 0, appliedAt: '2026-10-07' },
+  ] })
+  assert.deepEqual(recent, { name: '육각볼트', day: '2026년 10월 5일', text: '수량 1,200 · 단가 85.5원 · 납기 0일', note: '품목 코드 B-8 · 2026년 10월 7일 기준' })
+  assert.deepEqual(old, { name: '품목명 확인 안 됨', day: '2025년 3월 2일', text: '수량 5 · 단가 확인 안 됨 · 납기 확인 안 됨', note: '' })
+})
+
+test('입고 실적은 먼저 보여 주고, 제조 근거로 보이지 않게 기준 월만 알려 줌', () => {
+  const { registrations, items, summaries } = vendorInfoOf({
+    registrations: [{ businessRegNo: '0000001014', bizStatus: '계속사업자', bizStatusAsOf: '2025-12-01T00:00:00Z' }, { businessRegNo: '0000009014', bizStatus: null, bizStatusAsOf: null }],
+    items: [
+      { rawName: '리프트 핀 A', supplyKind: 'manufacturer', collectionOrigin: 'BASE', checkedAt: '2025-12-01T00:00:00Z', specs: [{ name: '재질', value: '알루미나' }] },
+      { rawName: '입고 핀', collectionOrigin: 'TRANSACTION', referenceDate: '2026-11-01', checkedAt: '2026-12-29T00:00:00Z', specs: [{ name: '길이', value: 120, unit: 'mm' }, { name: '코팅', value: false, unit: null }] },
+    ],
+    supplySummaries: [{ itemName: '세라믹 핀', spec: [{ axis: '지름', value: 5, unit: 'mm' }] }],
+  })
+  assert.deepEqual(registrations, [{ no: '000-00-01014', status: '계속사업자 · 2025년 12월 1일 확인' }, { no: '000-00-09014', status: '영업 상태 확인 안 됨' }])
+  assert.deepEqual(items[1], { name: '리프트 핀 A', role: '제조사', specs: '재질 알루미나', note: '공개된 판매 정보 · 2025년 12월 1일 확인' })
+  assert.deepEqual(items[0], { name: '입고 핀', role: undefined, specs: '길이 120mm · 코팅 아니요', note: '우리 회사 입고 실적 · 2026년 11월 기준' })
+  assert.deepEqual(summaries, [{ name: '세라믹 핀', specs: '지름 5mm' }])
+})
+
+test('삭제된 것이 품목인지 구매요청인지와 시각을 알려 줌', () => {
+  const closedAt = '2026-12-29T01:20:00Z'
+  assert.match(closedOf({ closedReason: 'LINE_DELETED', closedAt })!, /이 품목이 삭제돼.* 2026년 12월 29일 오전 10:20/)
+  assert.match(closedOf({ closedReason: 'PR_DELETED', closedAt })!, /구매요청이 삭제돼/)
+  assert.equal(closedOf({}), undefined)
+})
+
+test('끝난 추천에서만 고르고, 대체 모델 결과는 재확인이 필요함', () => {
+  assert.ok(choosable(run()))
+  for (const status of ['EVALUATING', 'STOPPED', 'FAILED']) assert.equal(choosable(run({ status })), false)
+  assert.equal(choosable(run({ result: 'LOOKUP_FAILED' })), false)
+  assert.equal(needsAck(run()), false)
+  assert.ok(needsAck(run({ isFallbackModel: true })))
+  assert.equal(needsAck(run({ isFallbackModel: true, fallbackAckAt: '2026-12-28T00:00:00Z' })), false)
+})
+
+test('표의 업체에 모두 요청했고 더 찾을 후보도 없을 때만 고를 업체가 없다고 봄', () => {
+  const two = run({ vendors: [vendor, { ...vendor, vendorId: 2 }] })
+  assert.equal(usedUp(two, []), false)
+  assert.equal(usedUp(two, [{ vendorId: 1 }]), false)
+  assert.ok(usedUp(two, [{ vendorId: 1 }, { vendorId: 2 }, { vendorId: 9 }]))
+  assert.equal(usedUp({ ...two, hasMore: true }, [{ vendorId: 1 }, { vendorId: 2 }]), false)
+})
+
+test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 확인하라고 보여 줌', () => {
+  for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.match(refusedOf({ code, message: '다시 시도해 주세요.' }), /확인하지 못했어요/)
+  assert.match(refusedOf({ code: 'RFQ_ALREADY_SENT', message: 'x' }), /이미 보낸/)
+  assert.equal(refusedOf({ code: 'ERP_UNAVAILABLE', message: '잠시 뒤 다시 시도해 주세요.' }), '잠시 뒤 다시 시도해 주세요.')
 })

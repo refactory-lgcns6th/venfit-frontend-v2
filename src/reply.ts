@@ -1,4 +1,4 @@
-import { amount } from './draft.ts'
+import { amount } from './format.ts'
 
 type Attachment = { name: string; allowed: boolean; blockedReason?: string | null }
 // U-059

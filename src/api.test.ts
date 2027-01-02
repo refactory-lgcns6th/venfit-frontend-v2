@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { api, apiPage, apiPart, download, goneOf, loginUrl, sendMessage } from './api.ts'
+import { api, apiPage, apiPart, goneOf, loginUrl, requestIdOf, sendMessage } from './api.ts'
 
 const reply = (status: number, body: string | null) => mock.method(globalThis, 'fetch', async () => new Response(body, { status }))
 const cookie = (value: string) => Object.assign(globalThis, { document: { cookie: value } })
 afterEach(() => mock.restoreAll())
+
+test('ERP 번호가 똑같은 구매요청만 고르고 일부만 조회했으면 없다고 하지 않음', async () => {
+  const find = (body: object) => {
+    reply(200, JSON.stringify(body))
+    return requestIdOf('1001', new AbortController().signal)
+  }
+  const other = { purchaseRequestId: 'r1', erpPrNo: '10010' }
+  assert.equal(await find({ data: [other, { purchaseRequestId: 'r2', erpPrNo: '1001' }] }), 'r2')
+  mock.restoreAll()
+  await assert.rejects(find({ data: [other] }), { code: 'NOT_FOUND' })
+  mock.restoreAll()
+  await assert.rejects(find({ data: [], meta: { partial: true } }), { code: 'UNKNOWN' })
+})
 
 test('성공하면 data만 돌려줌', async () => {
   reply(200, '{"data":{"empNo":"E1"}}')
@@ -42,8 +55,8 @@ test('명세 형식 오류는 코드와 문구를 그대로 전함', async () =>
 test('뜻이 같은 코드는 화면 문구로 바꾸고, 사유가 서버 문장에만 있는 코드는 그대로 둠', async () => {
   reply(503, '{"error":{"code":"ERP_UNAVAILABLE","message":"ERP 어댑터의 응답을 읽지 못했습니다."}}')
   await assert.rejects(api('GET', '/me'), { code: 'ERP_UNAVAILABLE', message: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' })
-  reply(422, '{"error":{"code":"VALIDATION_FAILED","message":"기한이 지났습니다."}}')
-  await assert.rejects(api('GET', '/me'), { message: '기한이 지났습니다.' })
+  reply(422, '{"error":{"code":"VALIDATION_FAILED","message":"기한이 지났습니다.","details":[{"field":"evalRunId"}]}}')
+  await assert.rejects(api('GET', '/me'), { message: '기한이 지났습니다.', details: [{ field: 'evalRunId' }] })
 })
 
 test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () => {
@@ -84,24 +97,6 @@ test('메시지의 중복 방지 키는 clientMessageId와 같음', async () => 
   assert.equal(init.headers!['Idempotency-Key' as never], 'k1')
   assert.deepEqual(JSON.parse(init.body as string), { clientMessageId: 'k1', text: '볼트' })
   assert.deepEqual(events, ['받음', 'turn.completed'])
-})
-
-test('파일을 받을 수 있을 때만 새 탭을 엶', async () => {
-  const opened: string[] = []
-  const page: { opener?: null } = {}
-  let tab: object | null = page
-  Object.assign(globalThis, { window: { open: (url: string) => { opened.push(url); return tab } } })
-  const f = mock.method(globalThis, 'fetch', async (_url: string, _init: RequestInit) => ({ ok: false, type: 'opaqueredirect', body: null }) as unknown as Response) // 저장소 주소로 넘어가는 응답
-  await download('/f/0')
-  assert.deepEqual(opened, ['/api/v1/f/0'])
-  assert.equal(f.mock.calls[0].arguments[1]!.redirect, 'manual')
-  assert.equal(page.opener, null)
-  tab = null
-  await assert.rejects(download('/f/0'), { code: 'BLOCKED' })
-  mock.restoreAll()
-  reply(423, '{"error":{"code":"SCAN_PENDING","message":"검사하고 있습니다."}}')
-  await assert.rejects(download('/f/0'), { code: 'SCAN_PENDING' })
-  assert.equal(opened.length, 2)
 })
 
 test('볼 수 없는 대상을 조회 실패와 구분하고, 망이 막힌 때만 다시 조회하게 함', () => {

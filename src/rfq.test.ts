@@ -9,6 +9,7 @@ const now = new Date('2026-12-28T00:00:00Z')
 test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 않음', () => {
   assert.deepEqual(underway(rfq(vendor(1, 'SELECTED'), vendor(2, 'REMOVED'), vendor(3, 'REPLY_WAIT'), vendor(4, 'NEW_STATUS'))).map((v) => [v.vendorId, v.text]), [[3, '회신 대기'], [4, '진행 중']])
   assert.deepEqual(underway(null), [])
+  assert.deepEqual(underway(rfq(vendor(3, 'REPLY_WAIT'), vendor(4, 'NO_REPLY'), vendor(5, 'QUOTED'), vendor(6, 'QUOTE_REVIEW'))).map((v) => v.replied), [false, false, true, true]) // 회신한 업체가 있어야 비교함
 })
 
 test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {
@@ -23,6 +24,10 @@ test('보내기 전이거나 결과를 모르는 메일만 할 일로 봄', () =
   assert.deepEqual(underway(rfq(...states.map((s, i) => vendor(i, s)))).map((v) => v.open), [true, true, true, false, false])
   const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
   assert.deepEqual(underway(rfq(again)).map((v) => v.draftId), ['new']) // 닫힌 초안은 열지 않음
+  const closed = (status: string) => ({ ...vendor(1, status), drafts: [{ draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'last', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'gone', kind: 'RFQ_MAIL', status: 'SUPERSEDED' }, { draftId: 'ask', kind: 'REINQUIRY_MAIL', status: 'CLOSED' }] })
+  assert.deepEqual(underway(rfq(closed('ENDED'), closed('DRAFT_APPROVAL_WAIT'))).map((v) => [v.draftId, v.open]), [['last', false], [undefined, true]]) // 끝난 업무에서는 마지막 메일의 결과를 봄
+  const ended = { ...vendor(1, 'ENDED'), drafts: [...vendor(1, 'ENDED', 't').drafts, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
+  assert.deepEqual(underway(rfq(ended)).map((v) => v.draftId), ['d1']) // 보낸 메일이 있으면 그것을 봄
 })
 
 test('보낸 뒤에만 회신을 볼 수 있고, 답변할 질문과 확인하지 못한 회신을 알림', () => {

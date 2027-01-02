@@ -16,7 +16,8 @@ export const STATUS: Record<string, string> = {
 
 // 초안을 만든 뒤의 업체. 고르기만 했거나 해제한 업체는 없음
 export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.status !== 'SELECTED' && v.status !== 'REMOVED').map((v) => {
-  const draft = v.drafts.findLast((d) => d.kind === 'RFQ_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED') // 뺐다가 다시 고르면 닫힌 초안이 함께 옴
+  const mails = v.drafts.filter((d) => d.kind === 'RFQ_MAIL' && d.status !== 'SUPERSEDED')
+  const draft = mails.findLast((d) => d.status !== 'CLOSED') ?? (v.status === 'ENDED' ? mails.at(-1) : undefined) // 뺐다가 다시 고르면 닫힌 초안이 함께 옴. 끝난 업무에서는 닫힌 메일도 결과를 볼 수 있게 함
   const removable = v.status === 'DRAFT_APPROVAL_WAIT'
   return {
     vendorId: v.vendorId,
@@ -29,6 +30,7 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     needsReply: !!v.needsBuyerReply,
     unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
     mailed: v.drafts.some((d) => d.kind === 'RFQ_MAIL' && !!d.sentAt) || !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'ENDED'].includes(v.status), // 발송 결과를 확인하지 못했어도 회신이 올 수 있음
+    replied: !['DRAFT_APPROVAL_WAIT', 'SEND_HOLD', 'SEND_RESULT_WAIT', 'REPLY_WAIT', 'NO_REPLY', 'DECLINED'].includes(v.status), // 견적이 있는지는 비교표를 만들 때 서버가 확인함
   }
 })
 

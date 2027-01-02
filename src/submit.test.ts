@@ -44,6 +44,8 @@ test('등록 중이면 정한 횟수까지만 확인하고, 로그인이 끝났�
   assert.equal(sent.length, 6)
   server(no(401, 'AUTH_REQUIRED'))
   await assert.rejects(submitDraft('p', 3, 'k', 0), { code: 'AUTH_REQUIRED' })
+  server('lost', no(401, 'AUTH_REQUIRED')) // 결과를 확인하는 중에 끝남
+  await assert.rejects(submitDraft('p', 3, 'k', 0), { code: 'AUTH_REQUIRED' })
 })
 
 test('권한이 없으면 등록 기록이 없어도 거절로 봄. 이미 등록된 것은 바꾸지 않음', async () => {
@@ -114,6 +116,17 @@ test('취소 응답을 못 받았거나 이미 등록됐으면 확인한 결과�
   assert.equal((await cancelDraft('p', 0)).now?.status, 'CANCELLED')
   server(no(409, 'ALREADY_REGISTERED'), ok({ status: 'REGISTERED', erpPrNo: 'PR-1' }))
   assert.equal((await cancelDraft('p', 0)).now?.erpPrNo, 'PR-1')
+})
+
+test('이미 등록됐다는데 결과를 못 읽으면 취소하지 못했다고 하지 않고 결과를 모른다고 함', async () => {
+  server(no(409, 'ALREADY_REGISTERED'), 'lost')
+  const { failed, now } = await cancelDraft('p', 0)
+  assert.deepEqual([failed?.code, now?.status], ['ALREADY_REGISTERED', 'RESULT_WAIT'])
+})
+
+test('초안의 버전이 바뀌면 앞선 결과를 버리되 끝난 결과는 남김', () => {
+  const known = (status: string, now = status) => !!standingOf({ purchaseRequestId: 'p', versionNo: 2, status: now, lines: [] }, false, { status, versionNo: 1 }).known
+  assert.deepEqual([known('CORRECTION_WAIT'), known('RESULT_WAIT'), known('REGISTERED', 'CONFIRM_WAIT')], [false, false, true])
 })
 
 test('등록을 누른 뒤의 상태는 끝난 상태이거나 같은 버전일 때만 씀', () => {

@@ -16,18 +16,17 @@ const LOST = '답이 저장됐는지 확인하지 못했어요. 한 번 더 눌�
 type Props = {
   conversationId: string
   asked: ScopeConsent
-  answered?: Answered // 다시 불러와 카드가 새로 그려져도 남게 Chat에 둠
+  answered?: Answered // 다시 불러와 카드가 새로 그려져도 남게 App에 둠
   onAnswered: (answered: Answered) => void
   stale: boolean // 새 질문이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중
-  onDraft: (purchaseRequestId: string, versionNo: number) => void
   onRefused: () => void // 이어진 초안을 고칠 수 없음. 다른 창에서 등록하거나 취소했을 수 있음
   onSaving: (saving: boolean) => void
   onSignedOut: () => void
 }
 
 // U-002 scope.consent.required를 보여 주고, 누를 때만 답을 저장함(U-015). 동의하기 전에는 초안이 없음
-export function ConsentCard({ conversationId, asked, answered: { done, unsure } = {}, onAnswered, stale, locked, onDraft, onRefused, onSaving, onSignedOut }: Props) {
+export function ConsentCard({ conversationId, asked, answered: { done, unsure } = {}, onAnswered, stale, locked, onRefused, onSaving, onSignedOut }: Props) {
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
   const [before] = useState(done) // 카드가 새로 그려질 때는 이미 본 결과로 화면을 옮기지 않음
   const { box, live } = useResult<HTMLElement>((done !== before && done) || (status?.error && status))
@@ -35,18 +34,18 @@ export function ConsentCard({ conversationId, asked, answered: { done, unsure } 
   const answer = async (consent: Answer) => {
     onSaving(true)
     setStatus({ text: '저장하고 있어요.' })
+    onAnswered({ unsure: consent }) // 보내는 중에 다른 대화에 다녀와도 반대 답을 누르지 못하게 먼저 남김
     try {
       // 다른 창에서 이미 동의했으면 거절해도 동의한 결과가 옴
       const { consent: kept, purchaseRequestId, versionNo } = await api<{ consent: Answer; purchaseRequestId?: string; versionNo?: number }>('POST', `/chat/sessions/${encodeURIComponent(conversationId)}/scope-consent`, { body: { turnId: asked.turnId, consent } })
-      onAnswered({ done: kept === 'AGREED' ? { title: '용역을 빼고 구매요청 초안을 만들었어요.', note: `뺀 용역: ${asked.excludedServices.join(', ')}` } : { title: '이 요청은 접수하지 않았어요.', note: '필요한 품목이 있으면 다시 말씀해 주세요.' } })
-      if (purchaseRequestId) onDraft(purchaseRequestId, versionNo ?? 0)
+      onAnswered({ draft: purchaseRequestId ? { purchaseRequestId, versionNo: versionNo ?? 0 } : undefined, done: kept === 'AGREED' ? { title: '용역을 빼고 구매요청 초안을 만들었어요.', note: `뺀 용역: ${asked.excludedServices.join(', ')}` } : { title: '이 요청은 접수하지 않았어요.', note: '필요한 품목이 있으면 다시 말씀해 주세요.' } })
     } catch (e) {
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'DRAFT_NOT_EDITABLE') onRefused()
       if (CLOSED[code]) return onAnswered({ done: CLOSED[code] })
       const lost = code === 'NETWORK' || code === 'UNKNOWN'
-      if (lost) onAnswered({ unsure: consent })
+      onAnswered({ unsure: lost ? consent : unsure }) // 저장되지 않은 것이 확실하면 누르기 전으로 되돌림
       setStatus({ text: lost ? LOST : message, error: true })
     } finally {
       onSaving(false)

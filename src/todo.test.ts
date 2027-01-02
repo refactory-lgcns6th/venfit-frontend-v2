@@ -20,6 +20,13 @@ test('해당 품목의 이름으로 묻는 문장을 만듦', () => {
   assert.equal(taskItem({ ...row, type: 'NEW_KIND' }, pr, now).sub, '확인할 일')
 })
 
+test('추천 실패와 중단, 최종 업체 선정 대기를 구분하고, 묻는 문장은 보여 달라고만 함', () => {
+  const of = (type: string) => { const { sub, ask } = taskItem({ ...row, type, vendorName: undefined }, pr, now); return [sub, ask] }
+  assert.deepEqual(of('RECOMMENDATION_FAILED'), ['추천 실패', 'PR-1 베어링 업체 추천이 왜 실패했는지 알려 주세요'])
+  assert.deepEqual(of('RECOMMENDATION_STOPPED'), ['추천 중단', 'PR-1 베어링 업체 추천이 왜 중단됐는지 알려 주세요'])
+  assert.deepEqual(of('VENDOR_SELECTION_PENDING'), ['최종 업체 선정 대기', 'PR-1 베어링 견적 비교 결과를 보여 주세요'])
+})
+
 test('기한과 보류를 함께 보여 줌', () => {
   const sub = (o: Partial<Row>) => taskItem({ ...row, ...o }, pr, now).sub
   assert.equal(sub({ group: 'OVERDUE', dueAt: '2026-12-25T03:00:00Z', onHold: true }), '업체 회신 도착 · 기한 12월 25일 지남 · 보류 중')

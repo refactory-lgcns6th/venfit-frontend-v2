@@ -7,7 +7,7 @@ import { useQuoteSave } from './useQuoteSave'
 
 // after: ERP 전송이 끝난 뒤에 온 견적
 type Props = { empNo: string; quote: Quote; after: boolean; closed: boolean; onChanged: () => void; onGone: (text: string) => void; onSignedOut: () => void }
-type Sent = { take: boolean; was: boolean } // take: 비교에 넣을지, was: 보내기 전에 비교에 들어 있었는지
+type Sent = { take: boolean; was: boolean; reason: string } // take: 비교에 넣을지, was: 보내기 전에 비교에 들어 있었는지
 type Draft = { reason: string; sent?: Sent } // sent: 보내는 중이거나 결과를 모르는 결정
 
 // 기한이 지나서 온 견적을 비교에 넣을지 담당자가 정함(U-064). 전송이 끝난 뒤에 온 견적은 쓰기로 정해야 다시 보낼 수 있음. 같은 결정을 또 보내도 결과가 같음
@@ -31,7 +31,7 @@ export function LateForm({ empNo, quote, after, closed, ...on }: Props) {
     keepUnsent(empNo, path, next.reason || next.sent ? JSON.stringify(next) : '')
   }
   const doneText = (d: Sent) => {
-    change({ reason: '' })
+    change({ reason: reason === d.reason ? '' : reason }) // 결과를 모르는 사이 새로 쓴 사유는 남김
     const newest = ' 더 최근에 온 견적을 쓰고 있으면 그 견적을 그대로 써요.'
     if (after) return d.take ? `쓰기로 했어요. ERP 전송 카드에서 다시 보낼 수 있어요.${newest}` : '쓰지 않기로 했어요. ERP에 보낸 내용은 그대로예요.'
     return `${d.take ? `비교에 넣기로 했어요.${valid ? '' : ' 최종 금액과 납기가 확인돼야 비교에 들어가요.'}${newest}` : d.was ? '비교에서 뺐어요.' : '비교에 넣지 않기로 했어요.'} 비교표는 다시 계산해야 바뀌어요.`
@@ -50,7 +50,7 @@ export function LateForm({ empNo, quote, after, closed, ...on }: Props) {
   const send = () => {
     if (Date.now() - openedAt.current < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
     sure.current!.close()
-    const sent = { take, was: compared }
+    const sent = { take, was: compared, reason }
     change({ reason, sent })
     save(() => api('POST', path, { body: { decision: take ? 'ACCEPTED' : 'DECLINED', reason: reason.trim() }, idempotencyKey: crypto.randomUUID() }).catch((e: ApiError) => {
       if (!unsure(e)) change({ reason }) // 저장되지 않은 것이 확실함

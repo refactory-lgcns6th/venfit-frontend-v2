@@ -363,7 +363,7 @@ createServer(async (req, res) => {
     const at = Number(pr[1]) % 1000 // 번호로 찾은 ID는 pr-1002, 할 일 목록의 ID는 pr-2임
     const found = [...summaries.values()][at]
     if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
-    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, asOf: new Date().toISOString(), lines: (at === 3 ? [3, 4] : at === 2 ? [2, 12] : [at]).map((i, k) => ({ purchaseRequestLineId: `line-${i}`, lineNo: k + 1, erpItemCode: `VDF-${100 + i}`, itemName: [...summaries.values()][i].items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', stage: k ? null : 'RFQ', evalRunStatus: k ? 'EVALUATING' : 'DONE', onHold: false, rfqVendorStatuses: [...rfqOf(1000 + at).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + at}-${id}`, vendorId: id, vendorName: nameOf(id), status })) })) } })
+    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, asOf: new Date().toISOString(), lines: (at === 3 ? [3, 4] : at === 2 ? [2, 12] : [at]).map((i, k) => ({ purchaseRequestLineId: `line-${i}`, lineNo: k + 1, erpItemCode: `VDF-${100 + i}`, itemName: [...summaries.values()][i].items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', stage: k ? null : 'RFQ', evalRunStatus: k ? 'EVALUATING' : 'DONE', onHold: false, rfqVendorStatuses: [...rfqOf(1000 + i).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + i}-${id}`, vendorId: id, vendorName: nameOf(id), status })) })) } })
   }
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)

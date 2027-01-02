@@ -63,7 +63,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
-  const [panel, setPanel] = useState<string>() // 열린 상세 패널
+  const [panel, setPanel] = useState<string>() // 열린 상세 패널. 첫 화면과 카드도 함께 써서 한 번에 하나만 열림
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
   const [staged, setStaged] = useState<StageRead>() // 구매 담당자가 보는 품목의 진행 단계
   useEffect(() => { if (detail) setPanel('alert') }, [detail])
@@ -416,7 +416,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
-          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={askFrom} onSignedOut={onSignedOut} />}
+          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} panel={panel} onPanel={setPanel} onAsk={askFrom} onSignedOut={onSignedOut} />}
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onLine={(read) => setStaged((old) => read instanceof Error ? missedStage(old, (read as ApiError).code) : { row: ofLine(read) })} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>

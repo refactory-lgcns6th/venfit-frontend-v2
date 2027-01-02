@@ -191,7 +191,7 @@ button.todo-row:hover { background: var(--bg); }
 .card-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .card-head .meta { font-size: 13px; color: var(--muted); }
 .card-body { padding: 0 18px 16px; font-size: 14px; }
-.card-body:empty { display: none; }
+.card-body:empty { padding: 0; }
 .card :is(.card-body, .card-note, .card-foot) p { padding: 0; }
 .card .muted { color: var(--muted); }
 .card .err { color: var(--risk); }

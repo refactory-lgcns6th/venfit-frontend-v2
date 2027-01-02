@@ -134,7 +134,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         <ul className="evs">
           {replies.map((r) => (
             <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut}>
-              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} others={replies.flatMap((x) => x === r ? [] : x.quoteIds)} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); setTries((n) => n + 1) /* 다른 PDF로 읽으면 새 견적이 생김 */; onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
+              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} others={replies.flatMap((x) => x === r ? [] : x.quoteIds)} late={r.isLate} after={r.afterHandoff} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); setTries((n) => n + 1) /* 다른 PDF로 읽으면 새 견적이 생김 */; onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
             </ReplyItem>
           ))}
         </ul>

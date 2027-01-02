@@ -4,6 +4,7 @@ import { type ConversationSummary } from './conversations'
 import { whenOf } from './format'
 import { IconBell } from './Icons'
 import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Aim, type AlertDetail, type Notification } from './notifications'
+import { isBusy } from './Panel'
 
 const RETRY = 10_000
 const TOAST = 7_000
@@ -128,15 +129,19 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
     panel.current!.hidePopover()
     onDetail(detail)
   }
-  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창을 열거나 다른 화면으로 가면 그만둠
+  // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창이나 패널을 열거나 다른 화면으로 가면 그만둠
   const find = async (n: Notification) => {
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
     const many = manyOf(n)
     if (many) return show(many)
     const here = location.pathname
+    const opened = document.querySelector('.panel')
     const lineId = lineOf(n)
-    const left = () => signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]')
+    const left = () => {
+      const panel = document.querySelector('.panel')
+      return signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]') || (!!panel && (panel !== opened || (panel.contains(document.activeElement) && isBusy())))
+    }
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
       const page = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
@@ -152,10 +157,10 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
       })
       if (left()) return
       panel.current!.hidePopover()
-      ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
+      if (!isBusy()) (document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
       onOpen(result.open, aim || undefined)
-      if (result.detail) return show(result.detail)
-      document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
+      if (!isBusy()) document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
+      if (result.detail) show(result.detail)
     } catch (e) {
       if (signal.aborted) return
       const message = messageOf(e)

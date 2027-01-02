@@ -4,6 +4,7 @@ import { FixForm } from './FixForm'
 import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
 import type { Aim } from './notifications'
+import { isBusy } from './Panel'
 import { comparedOf, fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { ReinquiryForm, type Asking } from './ReinquiryForm'
 import { dateOf } from './rfq'
@@ -70,8 +71,10 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
   useEffect(() => {
     if (!spot.current || landed.current === aim) return
     landed.current = aim
+    const panel = spot.current.closest('.panel')!
+    if (panel !== document.activeElement && panel.contains(document.activeElement)) return // 기다리는 사이 패널에서 다른 일을 시작함
     spot.current.scrollIntoView()
-    if (spot.current.closest('.panel')!.contains(document.activeElement)) spot.current.focus({ preventScroll: true })
+    if (!isBusy()) spot.current.focus({ preventScroll: true })
   }, [quotes, aim])
 
   const text = open ? '견적 내용 접기' : '견적 내용 보기'

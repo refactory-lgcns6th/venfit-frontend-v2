@@ -38,7 +38,7 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
   const opener = useRef<HTMLElement>(null) // 패널을 닫으면 돌아갈 버튼
   const box = useRef<HTMLElement>(null)
   const [target, setTarget] = useState<Aim>() // 회신 패널에서 펼칠 견적. 버튼으로 다시 열면 펼치지 않음
-  const [waited, aimed] = [useRef<Aim>(undefined), useRef<Aim>(undefined)]
+  const [waited, aimed] = [useRef<{ aim: Aim; panel?: string }>(undefined), useRef<Aim>(undefined)]
   const [asking, nego] = jobs
   useEffect(() => { if (nego.writing) drops.delete(nego.writing) }, [nego.writing])
   const rows = vendors.map((v) => ({ ...v, mails: [
@@ -61,16 +61,20 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
   const replying = vendors.find((v) => v.mailed && replyKey(v.rfqVendorId) === panel)
   const lost = panel === DEADLINE ? !rfq || !vendors.length : /^(mail|reply)-/.test(panel ?? '') && !replying && !mails.some((m) => keyOf(m.draftId) === panel)
   useEffect(() => { if (lost) onPanel() }, [lost]) // 업체가 가려졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
-  // 견적요청을 읽어야 업체를 알 수 있어 그때까지 기다림
+  // 아직 읽지 못했거나 옛 상태라 업체가 없으면 새로 읽을 때까지 기다림
   useEffect(() => {
     if (!aim || aimed.current === aim) return
-    if (rfq === undefined) return void (waited.current = aim)
+    if (!vendors.some((v) => v.mailed && v.rfqVendorId === aim.rfqVendorId)) {
+      if (sync === 'reading') waited.current = { aim, panel: waited.current?.aim === aim ? waited.current.panel : panel }
+      else if (sync === 'done' && waited.current?.aim === aim) aimed.current = aim // 새로 읽어도 없음
+      return
+    }
     aimed.current = aim
-    if (!vendors.some((v) => v.mailed && v.rfqVendorId === aim.rfqVendorId) || (waited.current === aim && panel)) return // 기다리는 사이 연 패널은 그대로 둠
+    if (waited.current?.aim === aim && panel !== waited.current.panel) return // 기다리는 사이 연 패널은 그대로 둠
     opener.current = null
     setTarget(aim)
     onPanel(replyKey(aim.rfqVendorId))
-  }, [aim, rfq])
+  }, [aim, rfq, sync])
   const waiting = extendable(rfq)
   if (!vendors.length) return null
   return (

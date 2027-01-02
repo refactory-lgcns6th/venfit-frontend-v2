@@ -69,7 +69,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
       (data) => {
         if (signal.aborted) return
         setFound(data)
-        setTyped(undefined)
+        setTyped((t) => t === asked.date ? undefined : t) // 계산하는 동안 새로 고른 날짜는 남김
         setGone(undefined)
         setState('done')
       },
@@ -93,11 +93,11 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
     return () => stop.abort()
   }, [path, asked]) // locked가 바뀐 것만으로 다시 읽지 않음
 
+  // 새 견적을 읽는 동안에도 앞 견적을 남김. 지우면 패널의 누른 버튼이 사라져 초점을 잃음
   useEffect(() => {
     if (!found) return
     const stop = new AbortController()
     const { signal } = stop
-    setQuotes(undefined)
     void Promise.all([...new Set(found.rows.flatMap((r) => r.quoteId ?? []))].map((id) =>
       api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal }).catch((e: ApiError) => {
         if (!signal.aborted && e.code === 'AUTH_REQUIRED') onSignedOut()

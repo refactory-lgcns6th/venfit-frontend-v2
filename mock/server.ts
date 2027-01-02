@@ -751,6 +751,14 @@ createServer(async (req, res) => {
     case 'GET /api/v1/me':
       if (process.env.MOCK_ME_ERROR) return fail(process.env.MOCK_ME_ERROR, '가짜 오류입니다.')
       return loggedIn ? json(200, { data: me }) : fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    case 'GET /api/v1/data/mirror/status': {
+      if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+      if (!me.roles.length) return fail('FORBIDDEN', '접근 권한이 없습니다.')
+      const none = process.env.MOCK_MIRROR === 'none'
+      const failed = process.env.MOCK_MIRROR === 'failed'
+      const store = (appliedVersion: number) => none ? { appliedVersion: null, appliedAt: null } : { appliedVersion, appliedAt: '2026-12-29T01:00:00Z' }
+      return json(200, { data: { distributionVersion: none ? null : 12, dataAsOf: none ? null : '2026-12-28T21:00:00Z', lastSuccessAt: none ? null : '2026-12-29T01:00:00Z', lastAttemptAt: none ? null : '2026-12-29T02:00:00Z', stores: { aurora: store(12), neo4j: store(failed ? 11 : 12), elasticsearch: store(12) }, ...(failed && { lastError: 'neo4j 적용 실패', failedSide: 'LOCAL' }) } })
+    }
     case 'POST /api/v1/auth/logout':
       if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
       if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.')

@@ -93,6 +93,11 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
       setCallsLeft(undefined)
       setTask(next)
     },
+    drop: () => { // 결과가 더는 쓰이지 않는 작업. 기다리지 않음
+      tasks.delete(name)
+      setStuck(undefined)
+      setTask(undefined)
+    },
     recheck: () => {
       setStuck(undefined)
       setChecks((n) => n + 1)

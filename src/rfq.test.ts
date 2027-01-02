@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askNoteOf, askRefusedOf, bodyOf, jobOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
+import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -122,4 +122,23 @@ test('협상 메일 초안의 안내는 협상 중인 업체에만 하고, 나�
   const running = jobOf({ task: { about: made }, held: false }, underway(nego('NEGOTIATING')), '협상')
   assert.deepEqual([running.writing, running.of, running.note?.text], ['rv1', 'rv1', '협상 메일 초안을 쓰고 있어요.'])
   assert.equal(jobOf({ task: { about: made }, held: false }, underway(nego('QUOTED')), '협상').note, undefined)
+})
+
+test('협상 메일을 요청한 목표를 알려 주고, 접수되지 않은 요청이면 알리지 않음', () => {
+  const sent = underway(rfq(vendor(1, 'NEGOTIATING')))
+  const about = { rfqVendorId: 'rv1', target: 't1' }
+  assert.equal(jobOf({ task: { about }, held: false }, sent, '협상').target, 't1')
+  assert.equal(jobOf({ made: { ...about, seen: true }, held: false }, sent, '협상').target, 't1')
+  assert.equal(jobOf({ stuck: { text: '멈춤', about }, held: false }, sent, '협상').target, 't1')
+  assert.equal(jobOf({ stuck: { text: '거절', refused: true, about }, held: false }, sent, '협상').target, undefined)
+})
+
+test('보내지 못하고 닫힌 협상 메일의 까닭은 그 카드가 사라진 뒤부터 협상을 다시 시작할 때까지 보임', () => {
+  const at = (negotiating: boolean, draftId?: string) => [{ rfqVendorId: 'rv1', name: '가', negotiating, nego: draftId ? { draftId, open: false, unsent: false } : undefined }]
+  const drops = new Map<string, Dropped>([['rv1', { draftId: 'n2', text: '거절' }]])
+  assert.deepEqual(droppedOf(drops, at(true, 'n2')), [])
+  assert.deepEqual(droppedOf(drops, at(true, 'n1')).map((d) => d.text), ['거절']) // 앞서 보낸 협상 메일이 있음
+  assert.deepEqual(droppedOf(drops, at(false)).map((d) => d.text), ['거절'])
+  assert.deepEqual(droppedOf(drops, at(true)), [])
+  assert.equal(drops.size, 0)
 })

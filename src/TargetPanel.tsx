@@ -57,6 +57,8 @@ export function TargetPanel({ empNo, vendor, sync, readOnly, changes, mailing, o
   const negotiating = vendor.negotiating && now?.status !== 'CLOSED' // 다른 곳에서 끝낸 협상은 목표가 닫혀 있음
   const fresh = state === 'done' && sync === 'done'
   const note = mailing.of === vendor.rfqVendorId ? mailing.note : undefined
+  const changed = !!mailing.target && mailing.of === vendor.rfqVendorId && fresh && !!now && now.draftVersionId !== mailing.target
+  useEffect(() => { if (changed) mailing.leave() }, [changed]) // 다른 곳에서 목표를 고쳤을 수도 있음
   const mail = mailOf(vendor.mail)
   const stale = state === 'failed' || sync === 'failed'
   return (

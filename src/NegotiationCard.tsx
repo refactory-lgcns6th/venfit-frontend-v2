@@ -10,7 +10,7 @@ import { useTask } from './useTask'
 const HALTED = 'AI가 목표를 제안하지 못했어요. 협상 목표에서 직접 넣을 수 있어요.'
 
 // 협상 메일 초안을 쓰는 작업. 패널을 닫아도 이어지게 RecommendCard가 가짐
-export type Mailing = ReturnType<typeof jobOf> & { recheck: () => void; forget: () => void; start: (rfqVendorId: string, versionId: string) => void }
+export type Mailing = ReturnType<typeof jobOf> & { recheck: () => void; forget: () => void; leave: () => void; start: (rfqVendorId: string, versionId: string) => void }
 
 type Props = {
   empNo: string

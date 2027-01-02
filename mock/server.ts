@@ -47,8 +47,11 @@ let failedOnce = false
 const viewed = new Set<string>() // 한 번 조회한 근거
 
 // /chat/line-1002처럼 열면 그 품목의 대화임. 번호마다 추천 결과가 다르고 나머지는 3곳을 추천함. line-1016은 품목이 둘임
+const SOURCES = ['BASE', 'BASE', 'CUSTOMER_ITEM', 'PR_EXTRA', 'BUYER_ADDED']
+type Criterion = { criterionKey: string; criterionSource: string; isRequired: boolean; text: string; isAmbiguous?: boolean; metaCode?: string }
+type Judgment = { criterionKey: string; criterionSource: string; isRequired: boolean; verdict: string; reason: string; unknownReason?: string }
 const runOf = (n: number) => {
-  const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict, i) => ({ criterionKey: `k${i}`, criterionSource: 'BASE', isRequired: i === 0, verdict, reason: '가짜 판정' }))
+  const judge = (met: number, unmet: number, unknown: number) => [...Array(met).fill('MET'), ...Array(unmet).fill('UNMET'), ...Array(unknown).fill('UNKNOWN')].map((verdict, i) => ({ criterionKey: `k${i}`, criterionSource: SOURCES[i], isRequired: i === 0, verdict, reason: '가짜 판정' }))
   const all = [
     ['한빛정밀', true, 'TRADABLE', 'VERIFIED', 4, judge(5, 0, 0), '요청 규격이 모두 일치하고 같은 품목을 납품한 실적이 있음'],
     ['대성기공', true, 'TRADABLE', 'PARTIAL', 3, judge(4, 0, 1), '규격 4개 중 3개가 일치함. 표면 처리 방식은 견적요청에서 확인이 필요함'],
@@ -56,14 +59,15 @@ const runOf = (n: number) => {
     ['미래하이텍', false, 'UNREGISTERED', 'PENDING', null, judge(3, 0, 2), '규격 대조를 마치지 못해 나머지 조건으로 평가함'],
     ['동서볼트', true, 'TRADABLE', 'NOT_MATCHED', 0, judge(2, 2, 1), '대체 규격만 취급해 확인이 필요함'],
   ].map(([vendorName, isExistingSupplier, erpTradingStatus, specMatch, matchedSpecCount, judgments, reason], i) => ({ evalCandidateId: `c${i}`, vendorId: i + 1, vendorName, isExistingSupplier, erpTradingStatus, status: 'RECOMMENDABLE', rank: i + 1, shownRound: 1, reason, specMatch, matchedSpecCount, totalSpecCount: 4, judgments }))
-  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: ['같은 규격 취급', '납품 실적', '납기 2주 이내', '품질 인증', '시험 성적서 제공'].map((text, i) => ({ criterionKey: `k${i}`, criterionSource: 'BASE', isRequired: i === 0, text, ...(i !== 3 && { metaCode: `M${i}` }) })), exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: acked.get(n) ?? null, vendors: all.slice(0, 3) }
+  const run = { evalRunId: `run-${n}`, trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED' as string | null, noneReason: null as string | null, criteria: ['같은 규격 취급', '납품 실적', '납기 2주 이내', '품질 인증', '시험 성적서 제공'].map((text, i): Criterion => ({ criterionKey: `k${i}`, criterionSource: SOURCES[i], isRequired: i === 0, text, ...(i !== 3 && { metaCode: `M${i}` }) })), exclusions: [{ reason: 'CLOSED', count: 2 }, { reason: 'REQUIRED_UNKNOWN', count: 1 }], shownRounds: 1, hasMore: false, isFallbackModel: n === 1008, fallbackAckAt: acked.get(n) ?? null, vendors: all.slice(0, 3) }
   const none = { result: 'NONE', vendors: [] }
+  const criteria = run.criteria.filter((c) => c.criterionSource !== 'BUYER_ADDED') // 등록할 때는 담당자가 추가한 조건이 없음
   if (n === 1002) return { ...run, hasMore: !more.key, vendors: more.key ? [...all, ...['가온정공', '다온테크'].map((vendorName, i) => ({ ...all[2], evalCandidateId: `m${i}`, vendorId: 11 + i, vendorName, rank: 6 + i, shownRound: 2, reason: '같은 조건에서 다음 순위로 평가됨' }))] : all }
   if (n === 1005) return { ...run, ...none, noneReason: 'NO_CANDIDATE', exclusions: [] }
   if (n === 1007 && !searched.has(n)) { searched.add(n); return { ...run, status: 'EVALUATING', result: null, exclusions: [], vendors: [] } } // 다음 조회부터 끝나 있음
   if (n === 1010) return { ...run, ...none }
-  if (n === 1011) return { ...run, ...none, result: 'LOOKUP_FAILED', exclusions: [] }
-  if (n === 1014) return { ...run, ...none, status: 'STOPPED', result: null, exclusions: [] }
+  if (n === 1011) return { ...run, ...none, criteria, result: 'LOOKUP_FAILED', exclusions: [] }
+  if (n === 1014) return { ...run, ...none, criteria, status: 'STOPPED', result: null, exclusions: [] }
   return n === 1013 ? undefined : run
 }
 const searched = new Set<number>()
@@ -89,15 +93,25 @@ const rfqOf = (n: number) => {
 }
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 업체는 접수할 때 나오고 작업은 5초 걸림
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
-type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[] }
+// U-044도 새 실행이라 같은 목록에 둠. 문구에 '실패'가 있으면 끝까지 하지 못하고, '모호'가 있으면 모든 업체에서 판단하지 못함. 나머지 조건은 첫째 업체만 맞지 않음
+type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[]; conditions?: { text: string; isRequired: boolean }[]; removes?: string[] }
 const digs = new Map<number, Dig[]>()
 const dugOf = (n: number, before = false) => {
   const first = runOf(n)
   const done = (digs.get(n) ?? []).filter((d) => !d.stopped && clock(n) >= d.readyAt).slice(0, before ? -1 : undefined)
   if (!first || !done.length) return first
-  const run = first.vendors.length ? first : { ...runOf(1000)!, criteria: first.criteria }
-  const found = (vendorId: number, i: number) => done.some((d) => !d.targets.length || d.targets.some((t) => t.vendorId === vendorId && t.metaCodes.includes(`M${i}`)))
-  return { ...run, evalRunId: `run-${n}-${done.length}`, trigger: 'EVIDENCE_REQUEST', vendors: run.vendors.map((v) => ({ ...v, judgments: (v.judgments as { verdict: string }[]).map((j, i) => j.verdict === 'UNKNOWN' && i !== 3 && found(v.vendorId as number, i) ? { ...j, verdict: 'MET' } : j) })) }
+  const run = first.status === 'DONE' && first.result !== 'LOOKUP_FAILED' ? first : runOf(1000)! // 첫 추천을 마치지 못했어도 다시 추천하면 결과가 나옴
+  const found = (vendorId: number, i: number) => done.some((d) => !d.conditions && (!d.targets.length || d.targets.some((t) => t.vendorId === vendorId && t.metaCodes.includes(`M${i}`))))
+  const vendors = (run.vendors.length ? run : runOf(1000)!).vendors.map((v) => ({ ...v, judgments: (v.judgments as Judgment[]).map((j, i) => j.verdict === 'UNKNOWN' && i !== 3 && found(v.vendorId as number, i) ? { ...j, verdict: 'MET' } : j) }))
+  const next = { ...run, evalRunId: `run-${n}-${done.length}`, trigger: done.at(-1)!.conditions ? 'ADDED_CONDITION' : 'EVIDENCE_REQUEST' }
+  if (!run.vendors.length && done.every((d) => d.conditions)) return next
+  const removed = [...done.flatMap((d) => d.removes ?? []), ...run.criteria.map((c) => c.criterionKey).filter((key) => !first.criteria.some((c) => c.criterionKey === key))]
+  const added = done.flatMap((d, k) => (d.conditions ?? []).map((c, i): Criterion => ({ criterionKey: `B${k}-${i}`, criterionSource: 'BUYER_ADDED', ...c, isAmbiguous: c.text.includes('모호') }))).filter((c) => !removed.includes(c.criterionKey))
+  const judged = vendors.map((v, i) => ({ ...v, judgments: [...v.judgments.filter((j) => !removed.includes(j.criterionKey)), ...added.map((c) => ({ criterionKey: c.criterionKey, criterionSource: c.criterionSource, isRequired: c.isRequired, verdict: c.isAmbiguous ? 'UNKNOWN' : i ? 'MET' : 'UNMET', reason: '가짜 판정', ...(c.isAmbiguous && { unknownReason: 'AMBIGUOUS' }) }))] }))
+  const out = judged.filter((v) => v.judgments.some((j) => j.isRequired && j.verdict !== 'MET'))
+  const kept = [...judged.slice(added.length ? 1 : 0), ...judged.slice(0, added.length ? 1 : 0)].filter((v) => !out.includes(v)).map((v, i) => ({ ...v, rank: i + 1, ...(added.length && { reason: `추가한 조건까지 보고 다시 평가함. ${v.reason}` }) }))
+  const exclusions = [...run.exclusions, ...(out.length ? [{ reason: added.some((c) => c.isRequired && c.isAmbiguous) ? 'REQUIRED_UNKNOWN' : 'REQUIRED_UNMET', count: out.length }] : [])]
+  return { ...next, result: kept.length ? 'RECOMMENDED' : 'NONE', criteria: [...run.criteria.filter((c) => !removed.includes(c.criterionKey)), ...added], exclusions, vendors: kept }
 }
 let lineReads = 0
 
@@ -269,8 +283,9 @@ createServer(async (req, res) => {
     const last = digs.get(n)?.at(-1)
     if (last) {
       const digging = last.stopped || clock(n) < last.readyAt
-      const now = digging ? { ...runOf(n)!, evalRunId: last.taskRunId, trigger: 'EVIDENCE_REQUEST', status: clock(n) < last.readyAt ? 'COLLECTING' : 'FAILED', result: null, noneReason: null, exclusions: [], hasMore: false, vendors: [] } : dugOf(n)
-      return json(200, { data: { runs: [now, dugOf(n, !digging)], selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
+      const now = digging ? { ...runOf(n)!, evalRunId: last.taskRunId, trigger: last.conditions ? 'ADDED_CONDITION' : 'EVIDENCE_REQUEST', status: clock(n) < last.readyAt ? 'COLLECTING' : 'FAILED', criteria: [...runOf(n)!.criteria, ...(last.conditions ?? []).map((c, i) => ({ criterionKey: `B-${i}`, criterionSource: 'BUYER_ADDED', ...c }))], result: null, noneReason: null, exclusions: [], hasMore: false, vendors: [] } : dugOf(n)
+      const past = dugOf(n, !digging) // 앞선 실행 가운데 끝난 것 하나
+      return json(200, { data: { runs: [now, past?.status === 'DONE' && past.result !== 'LOOKUP_FAILED' && past].filter(Boolean), selectedVendorIds: [...targets.get(n) ?? []], mirrorVersion: 1 } })
     }
     const run = runOf(n)
     const again = { ...runOf(1), evalRunId: 'again', trigger: 'EVIDENCE_REQUEST', status: n === 1006 ? 'COLLECTING' : 'FAILED', result: null, vendors: [] }
@@ -288,7 +303,7 @@ createServer(async (req, res) => {
     const first = !viewed.has(evidence[0])
     viewed.add(evidence[0])
     if (v.vendorId === 4 && first) return fail('ERP_UNAVAILABLE', '근거를 불러오지 못했습니다.')
-    const judged = v.judgments as { criterionKey: string; isRequired: boolean; verdict: string }[]
+    const judged = v.judgments as Judgment[]
     const base = { evalCandidateId: v.evalCandidateId, vendorNameAtEvaluation: v.vendorId === 2 ? '한빛볼트' : v.vendorName, bizStatus: '계속사업자', bizStatusAsOf: '2026-12-27T18:00:00Z', erpTradingStatus: v.erpTradingStatus, isRefreshing: v.vendorId === 3 && first, itemMatch: { internalName: '육각볼트 M8', ...(v.vendorId !== 2 && { vendorRaw: 'HEX BOLT M8X30 STS304' }) }, pastVsRfq: { past: [], toConfirmByRfq: ['UNIT_PRICE', 'DELIVERY_DATE', 'AVAILABLE_QTY'] } }
     if (v.vendorId === 5) return json(200, { data: { ...base, vendorNameAtEvaluation: undefined, bizStatus: null, bizStatusAsOf: null, itemMatch: null, specMatches: [], judgments: [], unknownItems: [] } })
     const specs = [[{ specName: '호칭', categorical: 'M8' }, 'M8'], [{ specName: '길이', value: 30, unit: 'mm' }, '30mm'], [{ specName: '소재', categorical: 'STS304' }, 'SUS304'], [{ specName: '표면 처리', categorical: '무전해 니켈' }, null]] as const
@@ -302,7 +317,7 @@ createServer(async (req, res) => {
         { evidenceId: `e${i}`, sourceUrl: 'https://catalog.example.com/hex-bolt?id=8', locator: '카탈로그 3쪽', capturedAt: '2026-12-20T02:00:00Z' },
         ...(i === 0 ? [{ evidenceId: 'own', locator: '입고 검사 기록', snippet: '육각볼트 M8 200개 합격', referenceDate: '2026-11-03', checkedAt: '2026-12-21T02:00:00Z' }] : []),
       ] })),
-      unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: 'NO_RESULT', needed: 'product_certification' })),
+      unknownItems: judged.filter((j) => j.verdict === 'UNKNOWN').map((j) => ({ criterionKey: j.criterionKey, reason: j.unknownReason ?? 'NO_RESULT', needed: 'product_certification' })),
     } })
   }
 
@@ -391,8 +406,8 @@ createServer(async (req, res) => {
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }
 
-  // U-043, U-045
-  const asked = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/(evidence-requests|recommendation\/next-page)$/)
+  // U-043, U-044, U-045
+  const asked = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/(evidence-requests|recommendation\/(?:next-page|rerun))$/)
   if (asked && req.method === 'POST') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
@@ -402,7 +417,7 @@ createServer(async (req, res) => {
     const key = String(req.headers['idempotency-key'] ?? '')
     if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
     if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
-    if (asked[2] !== 'evidence-requests') {
+    if (asked[2].endsWith('next-page')) {
       if (n !== 1002 || (more.key && more.key !== key)) return fail('VALIDATION_FAILED', '추가로 추천할 업체가 없습니다.', [{ field: 'evalRunId' }])
       if (!more.key) {
         more.key = key
@@ -411,16 +426,19 @@ createServer(async (req, res) => {
       }
       return json(202, { data: { taskRunId: more.taskRunId, shownRound: 2 } })
     }
-    const { targets = [] } = await readJson(req) as Partial<Dig>
+    const { targets = [], conditions, removeCriterionKeys: removes = [] } = await readJson(req) as Partial<Dig> & { removeCriterionKeys?: string[] }
+    const again = asked[2] !== 'evidence-requests'
+    if (again && (!conditions || !(conditions.length || removes.length) || conditions.some((c) => !c.text || c.text.length > 200) || removes.some((k) => !/^(k4|B)/.test(k)))) return fail('VALIDATION_FAILED', '조건을 확인해 주세요.')
+    if (conditions?.some((c) => c.text.includes('한도'))) return fail('USAGE_LIMIT_REACHED', '이 구매요청에서 쓸 수 있는 사용량을 모두 썼습니다.')
     const list = digs.get(n) ?? []
     let i = list.findIndex((d) => d.key === key)
     if (i < 0) {
       if (list.some((d) => clock(n) < d.readyAt)) return fail('RECOMMENDATION_IN_PROGRESS', '추천이 진행 중입니다. 끝난 뒤 다시 요청해 주세요.')
-      if (list.length >= 2) return fail('METADATA_LIMIT_REACHED', '품목행의 근거 수집 횟수를 모두 사용했습니다.')
-      i = list.push({ key, taskRunId: randomUUID(), readyAt: clock(n) + 5000, stopped: targets.length === 1 && targets[0].vendorId === 3, targets }) - 1
+      if (!again && list.filter((d) => !d.conditions).length >= 2) return fail('METADATA_LIMIT_REACHED', '품목행의 근거 수집 횟수를 모두 사용했습니다.')
+      i = list.push({ key, taskRunId: randomUUID(), readyAt: clock(n) + 5000, stopped: again ? conditions!.some((c) => c.text.includes('실패')) : targets.length === 1 && targets[0].vendorId === 3, targets, ...(again && { conditions, removes }) }) - 1
       digs.set(n, list)
     }
-    return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - i } })
+    return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - list.slice(0, i + 1).filter((d) => !d.conditions).length + (again ? 0 : 1) } })
   }
 
   // U-116

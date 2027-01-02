@@ -34,6 +34,7 @@ export function ConsentCard({ conversationId, asked, answered: { done, unsure } 
   const answer = async (consent: Answer) => {
     onSaving(true)
     setStatus({ text: '저장하고 있어요.' })
+    onAnswered({ unsure: consent }) // 보내는 중에 다른 대화에 다녀와도 반대 답을 누르지 못하게 먼저 남김
     try {
       // 다른 창에서 이미 동의했으면 거절해도 동의한 결과가 옴
       const { consent: kept, purchaseRequestId, versionNo } = await api<{ consent: Answer; purchaseRequestId?: string; versionNo?: number }>('POST', `/chat/sessions/${encodeURIComponent(conversationId)}/scope-consent`, { body: { turnId: asked.turnId, consent } })
@@ -44,7 +45,7 @@ export function ConsentCard({ conversationId, asked, answered: { done, unsure } 
       if (code === 'DRAFT_NOT_EDITABLE') onRefused()
       if (CLOSED[code]) return onAnswered({ done: CLOSED[code] })
       const lost = code === 'NETWORK' || code === 'UNKNOWN'
-      if (lost) onAnswered({ unsure: consent })
+      onAnswered({ unsure: lost ? consent : unsure }) // 저장되지 않은 것이 확실하면 누르기 전으로 되돌림
       setStatus({ text: lost ? LOST : message, error: true })
     } finally {
       onSaving(false)

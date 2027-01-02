@@ -74,6 +74,12 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
   const wholeHeld = work && heldBy(work.records, undefined, ownRecord(whole!))
   useEffect(() => { for (const job of work && !work.closed ? [lastJob(line), lastJob(whole!)] : []) if (job && ['done', 'failed'].includes(job.state)) job.shown = true })
 
+  // 적던 칸이 사라졌으면 닫은 것으로 봄. 남겨 두면 다시 나올 때 채팅을 쓰던 초점을 가져감. 적던 사유는 남아 있음
+  useEffect(() => {
+    const keep = (type: HoldAction['type'] | undefined, held: unknown) => work && !work.closed && type === (held ? 'RESUME' : 'HOLD') ? type : undefined
+    setAsking((all) => ({ LINE: keep(all.LINE, lineHeld), PR: keep(all.PR, wholeHeld) }))
+  }, [work, !!lineHeld, !!wholeHeld])
+
   const part = (s: HoldTarget, held: HoldRecord | undefined, blocked?: string) => {
     const type = held ? 'RESUME' : 'HOLD'
     const last = lastJob(s)

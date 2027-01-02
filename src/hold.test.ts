@@ -162,6 +162,26 @@ test('처리하는 동안 새 카드가 나와도 실패와 결과를 보임', a
   assert.equal(jobFor({ ...a, at: 4000 }), undefined) // 끝난 뒤에 부탁한 카드
 })
 
+test('이미 재개했거나 끝난 업무라고 하면 다시 누르게 두지 않고, 끝난 일은 쓰던 사유를 지움', async (t) => {
+  const line = (type: HoldAction['type'], target: string): HoldAction => ({ type, target, scope: 'LINE' })
+  for (const [a, answers, text] of [
+    [line('RESUME', 'resumed'), [lost, () => refuse(409, 'NOT_RESUMABLE')], /이미 재개했거나 끝난 업무/],
+    [line('HOLD', 'closed'), [() => refuse(409, 'LINE_CLOSED')], /끝난 업무라 처리하지 않았어요/],
+    [line('HOLD', 'held'), [() => ok({})], /보류했어요/],
+  ] as const) {
+    store.clear()
+    for (const type of ['HOLD', 'RESUME'] as const) store.set(`unsent E1 ${pathOf(a, type)}`, '예산')
+    serve(t, [...answers])
+    for (const _ of answers) {
+      assert.equal(store.size, 2)
+      await applyHold('E1', a, '예산', () => {})
+    }
+    assert.equal(jobOf(a)?.state, 'done')
+    assert.match(jobOf(a)!.text!, text)
+    assert.equal(store.size, 0)
+  }
+})
+
 test('로그인이 풀리면 알리고 쓰던 사유를 남김', async (t) => {
   const a: HoldAction = { type: 'HOLD', target: 'out', scope: 'LINE' }
   store.set(`unsent E1 ${pathOf(a, 'HOLD')}`, '예산')

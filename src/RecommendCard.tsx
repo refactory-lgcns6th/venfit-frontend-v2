@@ -384,7 +384,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
+    {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )
 }

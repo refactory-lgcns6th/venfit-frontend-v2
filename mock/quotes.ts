@@ -52,6 +52,8 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
   return made.at(-1)!
 }
 
+const transfers = new Map<string, Record<string, any>>() // 요청 키별로 받은 선정
+
 type Reply = { json: (status: number, body: unknown) => unknown; fail: (code: string, message: string) => unknown }
 
 // 받은 견적과 비교표. 로그인과 역할은 부르는 쪽에서 확인함. 다룬 주소면 true
@@ -97,6 +99,58 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     if (reviewing[1]) json(200, { data: all.slice(-1).map(({ quoteComparisonId, versionNo, rankingBasis, status, createdAt }) => ({ quoteComparisonId, versionNo, rankingBasis, status, createdAt })), meta: { nextCursor: null } })
     else if (found) json(200, { data: found })
     else fail('NOT_FOUND', '최종 검토판을 찾을 수 없습니다.')
+    return true
+  }
+
+  // U-095, U-096, U-142. 보낼 견적 목록은 검토판을 만들고 3초 뒤에 준비됨. 선정 이유에 '보류', '승인 전', '모름', '거절'을 쓰면 그 결과를 돌려줌
+  const selecting = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/erp-transfer(-target)?s$/)
+  const checking = url.pathname.match(/^\/api\/v1\/comparisons\/rev-(\d+)-(\d+)\/fallback-review\/acknowledge$/)
+  if (selecting || checking) {
+    if (req.method === 'POST' && req.headers['x-xsrf-token'] !== 'mock-csrf') {
+      fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+      return true
+    }
+    await wait(500)
+    if (checking) {
+      const review = reviews.get(Number(checking[1]))?.[Number(checking[2]) - 1]
+      if (!review) fail('NOT_FOUND', '비교 결과를 찾을 수 없습니다.')
+      else {
+        review.fallbackAckAt ??= new Date().toISOString()
+        json(200, { data: { quoteComparisonId: review.quoteComparisonId, fallbackAckBy: 'E2001', fallbackAckAt: review.fallbackAckAt } })
+      }
+      return true
+    }
+    const n = Number(selecting![1])
+    const review = reviews.get(n)?.at(-1)
+    if (selecting![2]) {
+      if (!review || Date.now() - Date.parse(review.createdAt) < 3000) fail('NOT_FOUND', '전송 묶음 초안을 찾을 수 없습니다.')
+      else json(200, { data: {
+        draftId: `erp-${n}`, versionNo: 1, payloadHash: `hash-${review.quoteComparisonId}`, erpCondition: { ready: true, reason: null, erpStatus: 'approved' },
+        targets: review.rows.filter((r: any) => r.inclusion === 'INCLUDED').map((r: any, i: number) => ({ rfqVendorId: r.rfqVendorId, vendorId: i, vendorName: r.vendorName, erpVendorCode: `V${i}`, quoteId: r.quoteId, finalAmount: r.finalAmount, deliveryDate: r.expectedArrivalDate, leadTimeDays: null, validUntil: r.validUntil })),
+        excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, quoteId: null, reason: 'NO_VALID_QUOTE' })),
+      } })
+      return true
+    }
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { quoteComparisonId, rfqVendorId, selectionReason, approvedPayloadHash } = await readJson(req) as Record<string, string>
+    const row = review?.rows.find((r: any) => r.rfqVendorId === rfqVendorId)
+    if (!key) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    else if (transfers.has(key)) json(202, { data: transfers.get(key) })
+    else if (line(n).closed) fail('LINE_CLOSED', '끝난 업무입니다.')
+    else if (review?.selection) fail('ALREADY_SELECTED', '이미 업체 선정이 완료된 품목행입니다.')
+    else if (!selectionReason?.trim()) fail('REASON_REQUIRED', '업체 선정 사유가 필요합니다.')
+    else if (review?.quoteComparisonId !== quoteComparisonId || comparisons.get(n)?.at(-1)?.quoteComparisonId !== review.basis) fail('REVIEW_VERSION_STALE', '최신 최종 검토판이 아닙니다.')
+    else if (approvedPayloadHash !== `hash-${quoteComparisonId}`) fail('VERSION_MISMATCH', '전송 묶음 버전 또는 해시가 일치하지 않습니다.')
+    else if (selectionReason.includes('보류')) fail('BUYER_HOLD', '보류 중인 구매요청입니다.')
+    else if (selectionReason.includes('승인 전')) fail('ERP_NOT_READY', 'ERP 승인 조건이 충족되지 않았습니다.')
+    else if (!row?.rank) fail('VENDOR_NOT_ELIGIBLE', '선정 가능한 유효 견적 업체가 아닙니다.')
+    else {
+      const selectedAt = new Date().toISOString()
+      review.status = 'CONFIRMED'
+      review.selection = { rfqVendorId, quoteId: row.quoteId, reason: selectionReason, selectedBy: 'E2001', selectedAt }
+      transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: selectionReason.includes('거절') ? 'CORRECTION_WAIT' : selectionReason.includes('모름') ? 'PARTIAL' : 'DONE' })
+      json(202, { data: transfers.get(key) })
+    }
     return true
   }
 

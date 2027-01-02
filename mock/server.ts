@@ -13,7 +13,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, REASON_REQUIRED: 422, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 429 }
+const status: Record<string, number> = { AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, NO_VALID_QUOTE: 409, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, REASON_REQUIRED: 422, ALREADY_SELECTED: 409, VERSION_MISMATCH: 409, BUYER_HOLD: 409, ERP_NOT_READY: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 429 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -442,7 +442,7 @@ createServer(async (req, res) => {
     return json(202, { data: { taskRunId: list[i].taskRunId, evalRunId: list[i].taskRunId, metadataCallsRemaining: 2 - list.slice(0, i + 1).filter((d) => !d.conditions).length + (again ? 0 : 1) } })
   }
 
-  if (/^\/api\/v1\/(quotes|comparisons|final-reviews)\/|\/(comparisons|final-reviews)$/.test(url.pathname)) {
+  if (/^\/api\/v1\/(quotes|comparisons|final-reviews)\/|\/(comparisons|final-reviews|erp-transfers|erp-transfer-targets)$/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     const names = new Map(runOf(1002)!.vendors.map((v) => [v.vendorId, v.vendorName as string]))

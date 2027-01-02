@@ -398,7 +398,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
-  const title = lines.find((l) => l.from === 'user')?.text ?? (info ? titleOf(info) : phase === 'loading' || (lineId && !summary) ? '' : '새 대화') // 담당자의 품목 대화는 쓴 말 없이 시작함
+  const title = lines.find((l) => l.from === 'user')?.text ?? ((phase === 'loading' && !reads) || (conversationId && !summary) ? '' : info ? titleOf(info) : '새 대화') // 담당자의 품목 대화는 쓴 말 없이 시작함
   return (
     <main className="main">
       <header className="top" tabIndex={-1}>

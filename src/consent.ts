@@ -1,4 +1,5 @@
-import { missingOf, specsOf } from './draft.ts'
+import { missingOf } from './draft.ts'
+import { specsOf } from './format.ts'
 
 export type ScopeConsent = {
   turnId: string // 물은 턴. 답을 이 턴에 맞춰 저장함

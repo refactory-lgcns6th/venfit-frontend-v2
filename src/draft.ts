@@ -1,12 +1,13 @@
 import type { Conversation } from './api.ts'
 import type { ScopeConsent } from './consent.ts'
+import { amount, specsOf } from './format.ts'
 
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
 export type DraftLine = {
   purchaseRequestId: string; purchaseRequestLineId: string; lineNo: number; rawText: string; itemName: string | null; specs?: unknown; erpItemCode: string | null; lineStatus: string
   requestedQty?: string | null; requestedUom?: string | null; erpQty?: string | null; erpUom?: string | null; requestedDeliveryDate?: string | null; missingFields?: string[]
-  needsReconfirm?: string[]; holdReason?: string | null; conversionEvidence?: { kind: string; toUnit: string; conversionFactor: string } | null
+  needsReconfirm?: string[]; holdReason?: string | null; conversionEvidence?: { kind: string; fromUnit: string; toUnit: string; conversionFactor: string } | null
 }
 export type Draft = { purchaseRequestId: string; versionNo: number; status: string; lines: Omit<DraftLine, 'purchaseRequestId'>[] }
 
@@ -46,29 +47,13 @@ export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
 }
 
-export type Spec = { specName: string; unit?: string | null; value?: unknown; minValue?: unknown; maxValue?: unknown; categorical?: unknown }
-
-export function specValueOf({ unit, value, minValue, maxValue, categorical }: Spec) {
-  const u = unit ?? ''
-  const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
-  const one = categorical ?? value
-  return range || (one == null ? '값 없음' : `${one}${u}`)
-}
-
-// 명세(T-03)의 모양이 아니면 등록될 내용을 숨기지 않게 받은 그대로 보여 줌
-export function specsOf(specs: unknown): string {
-  if (typeof specs === 'string') return specs
-  if (!specs) return ''
-  const list = (specs as { specList?: Spec[] }).specList
-  if (!Array.isArray(list) || list.some((s) => !s?.specName)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
-  return list.map((s) => `${s.specName} ${specValueOf(s)}`).join(' · ')
-}
-
-export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''
-
 // 고른 대로 저장돼 있는지. itemCode가 없으면 미등록. 고른 뒤 내용이 바뀌어 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음
 export const isPicked = (line: Pick<DraftLine, 'lineStatus' | 'erpItemCode' | 'needsReconfirm'>, itemCode?: string) =>
   itemCode ? line.erpItemCode === itemCode && !line.needsReconfirm?.includes('erpItemCode') : line.lineStatus === 'ITEM_UNREGISTERED'
+
+// 요청 단위 하나를 ERP 단위 몇으로 봤는지와 그 근거
+const BASIS: Record<string, string> = { ERP_PACK: 'ERP 포장 기준', REQUESTER_ANSWER: '직접 적은 수량' }
+const basisOf = (e: DraftLine['conversionEvidence']) => e ? ` (${[`1 ${e.fromUnit} = ${amount(e.conversionFactor, e.toUnit)}`, BASIS[e.kind]].filter(Boolean).join(' · ')})` : ''
 
 // 카드에 보여 줄 항목. check는 요청자가 더 확인해 줘야 하는 것
 export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
@@ -79,7 +64,7 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
     ['품목명', line.itemName ?? '', ['itemName']],
     ['품목코드', line.erpItemCode ?? '', ['erpItemCode']],
     ['규격', specsOf(line.specs) || (needSpecs ? '' : '없음'), ['specs']],
-    ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}` : asked, ['requestedQty', 'requestedUom']],
+    ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}${basisOf(line.conversionEvidence)}` : asked, ['requestedQty', 'requestedUom']],
     ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
   ]
   return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => (f !== 'specs' && !line[f]) || unsettled(line).includes(f)) }))

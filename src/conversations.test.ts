@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isDone, linkOf, merge, newRow, noteOf, paramsOf, prOf, refreshed, titleOf, whenOf, type ConversationSummary } from './conversations.ts'
+import { isDone, linkOf, merge, newRow, noteOf, paramsOf, onlyPrOf, prOf, refreshed, titleOf, type ConversationSummary } from './conversations.ts'
 
 const c = (o: Partial<ConversationSummary>): ConversationSummary =>
   ({ conversationId: 'a', lastActiveAt: '2026-12-27T00:00:00Z', isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, ...o })
@@ -21,13 +21,6 @@ test('업무가 모두 끝났거나 읽기 전용이면 끝난 대화로 봄', (
   assert.equal(isDone(c({ linkStatus: 'LINKED' })), true)
   assert.equal(isDone(c({ isReadOnly: true })), true)
   assert.equal(isDone(c({ linkStatus: 'UNVERIFIED' })), false) // 등록 결과를 아직 모름
-})
-
-test('날짜는 한국 시간으로 나눔', () => {
-  const now = new Date('2026-12-26T16:00:00Z') // 한국 27일 새벽 1시
-  assert.match(whenOf('2026-12-26T15:30:00Z', now), /12:30/)
-  assert.equal(whenOf('2026-12-26T14:30:00Z', now), '12월 26일')
-  assert.match(whenOf('2025-12-26T14:30:00Z', now), /2025/)
 })
 
 test('다시 받은 대화로 바꾸고 최근 순으로 둠', () => {
@@ -67,4 +60,9 @@ test('새 대화는 컴퓨터 시계가 늦어도 맨 위에 있고, 서버 행�
 test('찾는 중에 다시 받으면 보이는 행의 내용만 바꿈', () => {
   const next = refreshed([c({ prNos: ['PR-1'] }), c({ conversationId: 'b' })], [c({})], true)
   assert.deepEqual(next.map((r) => [r.conversationId, r.prNos.length]), [['a', 1]])
+})
+
+test('구매요청 하나와 이어진 대화일 때만 PR 번호를 하나로 봄', () => {
+  assert.equal(onlyPrOf(c({ linkStatus: 'LINKED', prNos: ['PR-1'] })), 'PR-1')
+  for (const other of [c({ linkStatus: 'LINKED', prNos: ['PR-1', 'PR-2'] }), c({ linkStatus: 'UNVERIFIED', prNos: ['PR-1'] }), c({}), null, undefined]) assert.equal(onlyPrOf(other), undefined)
 })

@@ -14,19 +14,12 @@ export const more = (list: string[], unit: string) => list.length > 1 ? `${list[
 
 export const titleOf = (c: ConversationSummary) => more(c.items.map((i) => i.itemName), '개') ?? (c.linkStatus === 'BEFORE_REGISTRATION' ? '새 대화' : '품목 미확인 대화')
 export const prOf = (c: ConversationSummary) => more(c.prNos, '건')
+// 구매요청 하나와 이어진 대화일 때만 있음
+export const onlyPrOf = (c?: ConversationSummary | null) => c?.linkStatus === 'LINKED' && c.prNos.length === 1 ? c.prNos[0] : undefined
 export const linkOf = (c: ConversationSummary) => !c.prNos.length || c.linkStatus === 'UNVERIFIED' ? LINK[c.linkStatus] : undefined
 
 // 업무가 모두 끝났거나 더 쓸 수 없는 대화. 아직 등록하지 않은 대화는 진행 중으로 봄
 export const isDone = (c: ConversationSummary) => c.isReadOnly || (c.linkStatus === 'LINKED' && !c.hasActiveWork)
-
-// 서버 시각은 UTC. 오늘은 시각, 그 전은 날짜로 보여 줌
-export function whenOf(iso: string, now = new Date()) {
-  const at = new Date(iso)
-  const day = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
-  return day(at) === day(now)
-    ? at.toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' })
-    : at.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', ...(day(at).slice(0, 4) !== day(now).slice(0, 4) && { year: 'numeric' }) })
-}
 
 export type Query = { field: 'itemName' | 'itemCode' | 'prNo'; text: string } | null
 export const paramsOf = (query: Query, cursor?: string | null) => new URLSearchParams({ ...(query && { [query.field]: query.text }), ...(cursor && { cursor }) })

@@ -138,6 +138,8 @@ const openLine = (id: string) => {
 // 화면을 새로 고치거나 닫아 끊긴 요청만 넘김. 다른 오류는 그대로 서버를 멈춤
 process.on('unhandledRejection', (e) => { if ((e as { code?: string }).code !== 'ECONNRESET') throw e })
 
+const mapped = new Set<string>() // 확정한 ERP 대응
+
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
   const cookies = req.headers.cookie ?? ''
@@ -193,6 +195,31 @@ createServer(async (req, res) => {
     if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
     const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
     return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
+  }
+
+  // U-132, U-133. V31은 확정한 뒤 응답이 끊기고 MAT-049는 그사이 다른 대상으로 확정됨
+  const mapping = url.pathname.match(/^\/api\/v1\/erp-code-mappings(?:\/([^/]+)\/confirm)?$/)
+  if (mapping && req.method === (mapping[1] ? 'POST' : 'GET')) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const candidate = { vendorId: null, termId: null, rawText: null, context: null }
+    const all = [
+      { tenantCodeMapId: 'map-1', mapKind: 'ERP_VENDOR_CODE', sourceKey: 'V30', sourceText: '한빛정밀(주)', candidates: [{ ...candidate, vendorId: 1, name: '한빛정밀' }, { ...candidate, vendorId: 2, name: '한빛정밀' }] },
+      { tenantCodeMapId: 'map-2', mapKind: 'ERP_VENDOR_CODE', sourceKey: 'V31', sourceText: '동서볼트', candidates: [{ ...candidate, vendorId: 5, name: '동서볼트' }] },
+      { tenantCodeMapId: 'map-3', mapKind: 'ERP_ITEM_CODE', sourceKey: 'MAT-047', sourceText: '리프트 핀', candidates: [{ ...candidate, termId: 'term-1', name: '리프트 핀', rawText: '리프트 핀', context: { 재질: '석영' } }, { ...candidate, termId: 'term-2', name: '리프트 핀', rawText: 'LIFT PIN', context: { 재질: '세라믹' } }] },
+      { tenantCodeMapId: 'map-4', mapKind: 'ERP_ITEM_CODE', sourceKey: 'MAT-048', sourceText: '특수 가공품', candidates: [] },
+      { tenantCodeMapId: 'map-5', mapKind: 'ERP_ITEM_CODE', sourceKey: 'MAT-049', sourceText: '오링', candidates: [{ ...candidate, termId: 'term-3', name: '오링', rawText: 'O-RING' }] },
+    ].filter((m) => !mapped.has(m.tenantCodeMapId)).map((m) => ({ ...m, status: 'CANDIDATE', confirmedBy: null, confirmedAt: null }))
+    const from = Number(url.searchParams.get('cursor') ?? 0)
+    if (!mapping[1]) return json(200, { data: all.slice(from, from + 4), meta: { nextCursor: all.length > from + 4 ? String(from + 4) : null, hasMore: all.length > from + 4 } })
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (mapping[1] === 'map-5') mapped.add('map-5')
+    if (mapped.has(mapping[1])) return fail('VALIDATION_FAILED', '이미 다른 대상으로 확정된 대응은 변경할 수 없습니다.')
+    if (!all.some((m) => m.tenantCodeMapId === mapping[1])) return fail('NOT_FOUND', '코드 대응 항목을 찾을 수 없습니다.')
+    mapped.add(mapping[1])
+    if (mapping[1] === 'map-2') return res.destroy()
+    return json(200, { data: { tenantCodeMapId: mapping[1], status: 'CONFIRMED', confirmedBy: me.empNo, confirmedAt: new Date().toISOString() } })
   }
 
   const scope = url.pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/scope-consent$/)

@@ -3,17 +3,23 @@ import { api, apiPage, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
 import { barsOf, cellsOf, summaryOf, type Comparison } from './compare'
 import { amount, specsOf, whenOf } from './format'
+import { vendorsOf, type Sync } from './nego'
+import { NegotiationCard } from './NegotiationCard'
 import { day, type Quote } from './quote'
 import { QuotePanel } from './QuotePanel'
 import { ReviewCard } from './ReviewCard'
-import { dateOf } from './rfq'
+import { dateOf, type Rfq } from './rfq'
 import { missed, missedOf, running } from './select'
 import { useDownload } from './useDownload'
 
 type Props = {
+  empNo: string
   lineId: string
+  rfq?: Rfq | null
+  sync: Sync // rfq를 읽은 상태
   frozen: boolean // 새로 계산할 수 없는 업무
   held: boolean // 보류 중
+  isHeld: () => Promise<boolean> // 보류 중인지 새로 읽음
   reason: string // 최종 검토를 먼저 진행하는 이유
   onReason: (text: string) => void
   panel?: string
@@ -26,7 +32,7 @@ type Props = {
 const FROZEN: Record<string, string> = { ALREADY_SELECTED: '업체를 이미 선정해', LINE_CLOSED: '끝난 업무라' }
 
 // U-072. 견적과 가정 발주일이 그대로면 서버가 새로 만들지 않고 앞서 만든 비교표를 돌려줌
-export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
+export function CompareCard({ empNo, lineId, rfq, sync, frozen, held, isHeld, reason, onReason, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
   const [found, setFound] = useState<Comparison | null>() // null이면 만든 비교표가 없음
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [error, setError] = useState<string>()
@@ -217,8 +223,13 @@ export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onP
       {state === 'failed' && (!gone || gone.again) && <div className="card-foot"><button type="button" className="btn btn-sec" disabled={sending} onClick={() => again(asked.date, said)}>다시 확인</button></div>}
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
+    {found && <NegotiationCard empNo={empNo} lineId={lineId} comparisonId={found.quoteComparisonId} ready={found.rows.filter((r) => r.inclusion === 'INCLUDED').map((r) => r.rfqVendorId)} rfq={rfq} sync={sync} locked={!!locked} waiting={state === 'loading' || sending} held={held} isHeld={isHeld} panel={panel} onPanel={onPanel} onStay={onStay} onChanged={onGone} onRefused={(code) => {
+      if (!FROZEN[code]) return
+      hold()
+      lock(code)
+    }} onSignedOut={onSignedOut} />}
     {found && (
-      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} missing={found.rows.some((r) => !r.quoteId)} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onGone={onGone} onRefused={(code, why) => {
+      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} missing={found.rows.some((r) => !r.quoteId)} talking={vendorsOf(rfq).filter((v) => v.negotiating).map((v) => v.rfqVendorId).join()} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onGone={onGone} onRefused={(code, why) => {
         if (FROZEN[code]) {
           hold()
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음

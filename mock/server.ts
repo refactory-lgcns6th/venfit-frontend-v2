@@ -7,7 +7,8 @@ import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { answerHold } from './hold.ts'
 import { answerMail, draftOf } from './mail.ts'
-import { answerQuotes, sentOf } from './quotes.ts'
+import { answerNego, proposals } from './nego.ts'
+import { answerQuotes, latestOf, sentOf } from './quotes.ts'
 import { answerReply, needsReply } from './reply.ts'
 
 const users = {
@@ -105,7 +106,7 @@ const onHeld = (n: number, held: boolean) => {
   if (held) return void (heldAt.has(n) || heldAt.set(n, Date.now()))
   const since = clock(n)
   heldAt.delete(n)
-  for (const job of [...rfqs.has(n) ? [rfqs.get(n)!] : [], ...n === 1002 ? [more] : [], ...digs.get(n) ?? []]) if (job.readyAt > since) job.readyAt += Date.now() - since
+  for (const job of [...rfqs.has(n) ? [rfqs.get(n)!] : [], ...n === 1002 ? [more] : [], ...digs.get(n) ?? [], ...proposals.filter((j) => j.n === n)]) if (job.readyAt > since) job.readyAt += Date.now() - since
 }
 type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[]; conditions?: { text: string; isRequired: boolean }[]; removes?: string[] }
 const digs = new Map<number, Dig[]>()
@@ -581,6 +582,12 @@ createServer(async (req, res) => {
     if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
     if (await answerHold(req, res, url, { json, fail, empNo: me.empNo, closed: (n) => closed.has(n), onHeld })) return
   }
+  if (/^\/api\/v1\/(negotiation-targets|draft-versions\/nt-)|\/negotiation-(targets|closure)$/.test(url.pathname)) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (await answerNego(req, url, { json, fail }, me.empNo, (n) => ({ ...workOf(n), ...latestOf(n), clock: clock(n) }))) return
+  }
   if (/^\/api\/v1\/(executions$|mail-|draft-versions\/|rfqs\/|rfq-vendors\/|received-messages(\/|$))/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
@@ -635,7 +642,7 @@ createServer(async (req, res) => {
   const operation = url.pathname.match(/^\/api\/v1\/operations\/([^/]+)$/)
   if (operation && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const jobs: [number, { taskRunId?: string; readyAt: number; stopped?: boolean }][] = [...rfqs, [1002, more], ...[...digs].flatMap(([n, list]) => list.map((d): [number, Dig] => [n, d]))]
+    const jobs: [number, { taskRunId?: string; readyAt: number; stopped?: boolean }][] = [...rfqs, [1002, more], ...[...digs].flatMap(([n, list]) => list.map((d): [number, Dig] => [n, d])), ...proposals.map((j): [number, typeof j] => [j.n, j])]
     const [n, job] = jobs.find(([, j]) => j.taskRunId === operation[1]) ?? []
     if (!n || !job) return fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     return json(200, { data: { operationId: operation[1], kind: 'TASK_RUN', status: clock(n) >= job.readyAt ? job.stopped ? 'FAILED' : 'DONE' : heldAt.has(n) ? 'PENDING' : 'RUNNING', updatedAt: new Date().toISOString() } })

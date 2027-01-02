@@ -108,7 +108,7 @@ const NEGO_REFUSED: Record<string, string> = {
 export const negoRefusedOf = (e: Refused) => refusal(NEGO_REFUSED, e)
 
 export type FollowUp = '재문의' | '협상'
-export type Ask = { rfqVendorId: string; before?: string; seen?: true; out?: true } // before는 요청할 때 이미 보낸 같은 종류의 메일. 초안을 쓴 뒤의 상태를 읽었으면 seen, 그 초안이 나온 것을 봤으면 out
+export type Ask = { rfqVendorId: string; before?: string; seen?: true; out?: true; target?: string } // target은 협상 메일을 요청한 목표의 판. before는 요청할 때 이미 보낸 같은 종류의 메일. 초안을 쓴 뒤의 상태를 읽었으면 seen, 그 초안이 나온 것을 봤으면 out
 export type Note = { text: string; error?: true; again?: true }
 type Last = { draftId: string; unsent: boolean; writing?: boolean } // 거절한 초안도 writing임
 const isNew = (made: Ask, now?: Last) => !!now && !now.writing && (now.draftId !== made.before || now.unsent)
@@ -127,5 +127,15 @@ export function jobOf({ task, stuck, made, held, unread }: { task?: { about: Ask
   const writing = task?.about ?? (made?.seen ? undefined : made) // 결과를 읽을 때까지 쓰는 중으로 봄
   const about = writing ?? stuck?.about ?? made
   const v = vendors.find((v) => v.rfqVendorId === about?.rfqVendorId && (what === '재문의' || v.negotiating)) // 끝난 협상의 일은 알리지 않음
-  return { what, writing: writing?.rfqVendorId, of: v?.rfqVendorId, name: v?.name, note: v && askNoteOf({ running: !!writing, stuck, made, held, unread }, what === '재문의' ? v.ask : v.nego, what) }
+  return { what, writing: writing?.rfqVendorId, of: v?.rfqVendorId, target: stuck?.refused ? undefined : about?.target, name: v?.name, note: v && askNoteOf({ running: !!writing, stuck, made, held, unread }, what === '재문의' ? v.ask : v.nego, what) }
 }
+
+// 승인한 협상 목표가 아니라서 보내지 못하고 닫힌 협상 메일. over는 그 협상이 끝난 것을 봄
+export type Dropped = { draftId: string; text: string; over?: true }
+// 업체마다 알릴 까닭. 협상을 다시 시작했으면 지우고, 그 메일의 카드가 남아 있으면 카드에서 알림
+export const droppedOf = (drops: Map<string, Dropped>, vendors: Pick<ReturnType<typeof underway>[number], 'rfqVendorId' | 'name' | 'negotiating' | 'nego'>[]) => vendors.flatMap((v) => {
+  const d = drops.get(v.rfqVendorId)
+  if (d?.over && v.negotiating) drops.delete(v.rfqVendorId)
+  else if (d && !v.negotiating) d.over = true
+  return d && drops.has(v.rfqVendorId) && v.nego?.draftId !== d.draftId ? [{ rfqVendorId: v.rfqVendorId, name: v.name, text: d.text }] : []
+})

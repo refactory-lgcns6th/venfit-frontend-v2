@@ -308,8 +308,13 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     setMailed(undefined)
     if (!nego.task) nego.recheck()
   }
-  const overId = mailed?.rfqVendorId ?? nego.stuck?.about.rfqVendorId
-  useEffect(() => { if (overId && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) forgetNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
+  // 앞 목표로 쓰던 초안은 기다리지 않음. 나와도 보낼 수 없음
+  const leaveNego = () => {
+    setMailed(undefined)
+    nego.drop()
+  }
+  const overId = (nego.task?.about ?? mailed ?? nego.stuck?.about)?.rfqVendorId
+  useEffect(() => { if (overId && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) leaveNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
   const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
@@ -433,11 +438,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
-    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, start: (rfqVendorId, versionId) => {
+    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {
       onStay()
       setMailed(undefined)
       const last = sent.find((v) => v.rfqVendorId === rfqVendorId)?.nego
-      nego.start({}, { rfqVendorId, before: last?.unsent ? undefined : last?.draftId }, `/negotiation-targets/${encodeURIComponent(versionId)}/drafts`)
+      nego.start({}, { rfqVendorId, before: last?.unsent ? undefined : last?.draftId, target: versionId }, `/negotiation-targets/${encodeURIComponent(versionId)}/drafts`)
     } }} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )

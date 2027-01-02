@@ -46,7 +46,7 @@ const legalOf = (rating: string) => ({
   facts: [{ name: 'finalAmount', value: '182000.00' }, { name: 'targetAmount', value: '170000.00' }], revisionSuggestion: rating === 'RISK' ? '수량이나 결제 조건을 바꾸는 대신 금액을 조정할 수 있는지 물어보는 내용으로 고쳐 보세요.' : undefined, missingInfo: rating === 'UNDETERMINED' ? ['이전 거래 단가'] : [],
   legalRefs: rating === 'UNDETERMINED' ? [] : [{ legalChunkId: 'law-1', articleNo: '제1조', docTitle: '시험용 거래 지침', docVersion: 'v1', effectiveDate: '2026-01-01', sourceUrl: 'https://example.com/law', excerpt: '시험용 조문입니다.' }],
 })
-const statusOf = (state: string, mail: Mail) => state === 'WRITING' ? state : state === 'ENDED' || state === 'CLOSED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
+const statusOf = (state: string, mail: Mail) => state === 'WRITING' || state === 'SUPERSEDED' ? state : state === 'ENDED' || state === 'CLOSED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
 const checkOf = ({ vendorId, to }: Mail) => vendorId === 2 && to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
 
 // U-074나 U-078로 접수한 초안 쓰기. 다시 만들면 아직 보내지 않은 초안을 고쳐 씀
@@ -83,7 +83,7 @@ export const writeNego = (work: Work, vendorId: number, key: string) => {
   const old = asksOf(work.n, vendorId, 'NEGOTIATION_MAIL')
   if (old.at(-1)?.[1].ask === 'SEND_RESULT_WAIT') return 'ALREADY_SENT'
   if (old.filter(([, m]) => m.ask === 'REPLY_WAIT').length >= 3) return 'SEND_LIMIT_REACHED'
-  const open = old.find(([, m]) => m.ask !== 'REPLY_WAIT' && m.ask !== 'CLOSED')
+  const open = old.find(([, m]) => !['REPLY_WAIT', 'CLOSED', 'SUPERSEDED'].includes(m.ask!))
   const draftId = open?.[0] ?? `d-${work.n}-${vendorId}-n${old.length + 1}`
   if (open) open[1].ask = 'WRITING'
   else mails.set(draftId, { n: work.n, vendorId, versionNo: 0, to: [`sales${vendorId}@example.com`], subject: '[협상 요청] 글라스 리프트 핀 100개', body: '', sends: [], kind: 'NEGOTIATION_MAIL', ask: 'WRITING' })
@@ -92,8 +92,8 @@ export const writeNego = (work: Work, vendorId: number, key: string) => {
   return job
 }
 export const negoSending = (n: number, vendorId: number) => asksOf(n, vendorId, 'NEGOTIATION_MAIL').some(([, m]) => m.ask === 'SEND_RESULT_WAIT')
-// 목표를 고치거나 협상을 끝내면 보내지 않은 협상 메일을 닫음
-export const closeNego = (n: number, vendorId: number) => { for (const [, m] of asksOf(n, vendorId, 'NEGOTIATION_MAIL')) if (m.ask !== 'REPLY_WAIT') m.ask = 'CLOSED' }
+// 협상을 끝내면 보내지 않은 협상 메일을 닫고, 목표를 고치면 바뀐 것으로 둠
+export const closeNego = (n: number, vendorId: number, as = 'CLOSED') => { for (const [, m] of asksOf(n, vendorId, 'NEGOTIATION_MAIL')) if (m.ask !== 'REPLY_WAIT' && m.ask !== 'CLOSED') m.ask = as }
 
 // U-022의 drafts
 export const draftsOf = (work: Work, vendorId: number) => {
@@ -205,7 +205,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { fallbackAckAt: mail.acked } }), true
   }
   if (work.closed) return fail('LINE_CLOSED', '끝난 업무입니다.'), true
-  if (mail.subject.includes('목표 변경')) return mail.ask = 'CLOSED', fail('TARGET_NOT_APPROVED', '승인된 최신 협상 목표가 아닙니다.'), true
+  if (mail.subject.includes('목표 변경')) return mail.ask = 'SUPERSEDED', fail('TARGET_NOT_APPROVED', '승인된 최신 협상 목표가 아닙니다.'), true
   if (work.held) return fail('BUYER_HOLD', '보류 중입니다.'), true
   if (cut && !review) return fail('LEGAL_REVIEW_REQUIRED', '단가 인하 요청이 있어 법률 근거 검토가 필요합니다.'), true
   if (legal) return fail('LEGAL_ACK_REQUIRED', '검토 결과의 사유를 먼저 확인해 주세요.'), true

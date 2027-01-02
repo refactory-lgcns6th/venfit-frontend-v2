@@ -87,7 +87,7 @@ export async function answerNego(req: IncomingMessage, url: URL, { json, fail }:
   if (!now || made.get(idOf(rv!)) !== 'NEGOTIATING' || now.draftVersionId !== (body.baseDraftVersionId ?? `nt-${rv}-${hit[5]}`)) return no('SUPERSEDED', '목표가 바뀌었거나 협상이 끝났습니다. 다시 확인해 주세요.')
   if (hit[3]) {
     if (negoSending(n, idOf(rv!))) return no('SEND_IN_PROGRESS', '보내는 중이거나 결과를 확인하고 있는 협상 메일이 있습니다.')
-    closeNego(n, idOf(rv!))
+    closeNego(n, idOf(rv!), 'SUPERSEDED')
     const { targetAmount, targetDeliveryDate, targetLeadDays } = body
     const fresh = { ...(targetAmount && { targetAmount: `${targetAmount}.00` }), ...(targetDeliveryDate && { targetDeliveryDate }), ...(targetLeadDays && { targetLeadDays }) }
     return done(addGoal(rv!, { ...fresh, edited: { ...now.edited, ...fresh, editedBy: empNo } }))

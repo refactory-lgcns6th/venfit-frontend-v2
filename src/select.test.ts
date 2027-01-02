@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, targetOf, unselectedOf } from './select.ts'
+import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf } from './select.ts'
 
 const target = { rfqVendorId: 'a', vendorName: '가', finalAmount: '182000.00' }
 
@@ -26,9 +26,16 @@ test('접수를 확인하지 못한 것과 선정 결과를 모르는 것을 완
   assert.match(recoveredOf({ targets: [target] }), /ERP 전송을 승인/)
   assert.equal(recoveredOf({ targets: [] }), selectedOf('CLOSED'))
   assert.doesNotMatch(recoveredOf(undefined), /승인/)
-  assert.match(unselectedOf({ code: 'NETWORK', message: 'x' }), /두 번 보내지 않고/)
-  assert.doesNotMatch(unselectedOf({ code: 'NETWORK', message: 'x' }, false), /선정/) // 추천 이유만 확인한 것
+  assert.equal(unselectedOf({ code: 'NETWORK', message: 'x' }), undefined) // UNSURE로 따로 알림
+  assert.match(UNSURE, /두 번 보내지 않고/)
+  assert.match(unselectedOf({ code: 'NETWORK', message: 'x' }, false)!, /^저장됐는지/) // 추천 이유만 확인한 것
   assert.equal(unselectedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '서버' }), '서버')
+})
+
+test('응답을 잃은 선정은 확실히 거절될 때까지 모르는 것으로 둠', () => {
+  for (const code of ['NETWORK', 'UNKNOWN']) assert.equal(staysUnsure({ code }, false), true)
+  for (const code of ['NETWORK_NOT_ALLOWED', 'ERP_UNAVAILABLE', 'AUTH_REQUIRED']) assert.deepEqual([staysUnsure({ code }, true), staysUnsure({ code }, false)], [true, false])
+  for (const code of ['BUYER_HOLD', 'VERSION_MISMATCH', 'REVIEW_VERSION_STALE']) assert.equal(staysUnsure({ code }, true), false)
 })
 
 test('같은 업체와 이유로 다시 보내면 같은 키를 씀', () => {

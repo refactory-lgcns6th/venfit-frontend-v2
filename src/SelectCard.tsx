@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { Card } from './Card'
 import { rankedOf, type Review } from './review'
 import { dateOf } from './rfq'
-import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, targetOf, unselectedOf, type Targets } from './select'
+import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf, type Targets } from './select'
 
 type Props = {
   lineId: string
@@ -19,6 +19,7 @@ type Props = {
 }
 
 const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
+const unsureLines = new Set<string>() // 선정 요청을 보냈는데 됐는지 모르는 품목. 카드를 새로 열어도 알림
 
 // 업체 선정과 ERP 전송을 한 번에 승인함(U-096). 되돌릴 수 없음
 export function SelectCard({ lineId, review, held, waiting, onReview, onStay, onSending, onSelected, onRefused, onSignedOut }: Props) {
@@ -98,7 +99,13 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     sure.current!.close()
     const body = { quoteComparisonId: review.quoteComparisonId, rfqVendorId: picked!.rfqVendorId, selectionReason: reason.trim(), draftId: found!.draftId, versionNo: found!.versionNo, approvedPayloadHash: found!.payloadHash }
     void run('업체를 선정하고 있어요.', async () => {
-      const { status } = await api<{ status: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfers`, { body, idempotencyKey: keyFor(keys, JSON.stringify(body)) })
+      const lost = unsureLines.has(lineId)
+      unsureLines.add(lineId)
+      const { status } = await api<{ status: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfers`, { body, idempotencyKey: keyFor(keys, JSON.stringify(body)) }).catch((e: ApiError) => {
+        if (!staysUnsure(e, lost)) unsureLines.delete(lineId)
+        throw e
+      })
+      unsureLines.delete(lineId)
       onSelected(selectedOf(status))
     })
   }
@@ -108,12 +115,14 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
   const needsAck = review.isFallbackModel && !review.fallbackAckAt
   const out = found ? excludedOf(found) : []
   const count = found?.targets.length ?? 0
+  const unsure = unsureLines.has(lineId) && !doing
   const locked = !!doing || waiting || state === 'loading'
   return (
     <Card title="업체 선정과 ERP 전송" meta={count > 0 && `보낼 견적 ${count}건`} decide box={box}>
       <div className="card-body">
         <div role="status">
           {doing && <p className="muted">{doing}</p>}
+          {unsure && <p className="err">{UNSURE}</p>}
           {error && !doing && <p className="err">{error}</p>}
           {state === 'loading' && <p className="muted">ERP로 보낼 견적을 확인하고 있어요.</p>}
           {state === 'none' && <p>ERP로 보낼 견적 목록을 벤핏이 아직 준비하지 못했어요. 준비되면 업체를 선정할 수 있어요.</p>}
@@ -146,9 +155,9 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
         {out.length > 0 && <p>보내지 않는 견적: {out.join(', ')}</p>}
         <p>ERP는 견적을 받기만 하고, 발주는 ERP 담당자가 확정해요.</p>
       </div>
-      {(state === 'none' || state === 'failed' || blocked || (found && (needsAck || !held))) && (
+      {(state === 'none' || state === 'failed' || blocked || unsure || (found && (needsAck || !held))) && (
         <div className="card-foot">
-          {(state === 'none' || state === 'failed' || blocked) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setError(undefined); again() }}>다시 확인</button>}
+          {(state === 'none' || state === 'failed' || blocked || unsure) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setError(undefined); again() }}>다시 확인</button>}
           {found && !blocked && (needsAck
             ? <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void acknowledge()}>추천 이유를 확인했어요</button>
             : !held && rankedOf(review.rows).map(({ rfqVendorId, name }, i) => (

@@ -1,5 +1,6 @@
 import type { ApiError } from './api'
 import { day, won } from './quote.ts'
+import { beforeRecord } from './task.ts'
 
 const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
 
@@ -65,5 +66,9 @@ const REFUSED: Record<string, string> = {
   ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 선정하지 않았어요.',
   FALLBACK_ACK_REQUIRED: '대체 모델이 쓴 추천 이유를 먼저 확인해 주세요.',
 }
-export const unselectedOf = (e: Pick<ApiError, 'code' | 'message'>, selecting = true) => unsure(e)
-  ? !selecting ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : '선정됐는지 확인하지 못했어요. 같은 업체와 이유로 다시 누르면 두 번 보내지 않고 결과를 확인해요.' : REFUSED[e.code] ?? e.message
+export const unselectedOf = (e: Pick<ApiError, 'code' | 'message'>, selecting = true) => !unsure(e) ? REFUSED[e.code] ?? e.message
+  : selecting ? undefined : '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' // 선정은 확인될 때까지 UNSURE를 따로 보여 줌
+
+export const UNSURE = '선정됐는지 확인하지 못했어요. 같은 업체와 이유로 다시 누르면 두 번 보내지 않고 결과를 확인해요.'
+// 이 오류를 받고도 선정됐는지 모르는지. lost는 앞서 보낸 요청의 결과를 모르는 것
+export const staysUnsure = (e: Pick<ApiError, 'code'>, lost: boolean) => unsure(e) || lost && (beforeRecord(e) || e.code === 'AUTH_REQUIRED')

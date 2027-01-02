@@ -122,7 +122,7 @@ export function BuyerHome({ empNo, name, panel, onPanel, onAsk, onSignedOut }: P
       <Home name={name} text={rows.length && !data!.partial ? `오늘 볼 일이 ${rows.length}건 있어요` : '안녕하세요'} note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
       <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] !== undefined && !taskItem(r, prs[r.purchaseRequestId]).ask)} rest={rows.length - shown.length} onLoad={load} onMore={showAll}
         opened={panel === 'detail' ? detail : undefined} onDetail={(request, button) => { pressed.current = button; setDetail(request); onPanel('detail') }} />
-      {panel === 'detail' && <AlertPanel key={detail} detail={{ requestId: detail, lineIds: [] }} onClose={() => { onPanel(); (pressed.current!.isConnected ? pressed.current! : document.querySelector<HTMLElement>('.todo')!).focus() }} onSignedOut={onSignedOut} />}
+      {panel === 'detail' && <AlertPanel key={detail} me={{ empNo, displayName: name }} detail={{ requestId: detail, lineIds: [] }} onClose={() => { onPanel(); (pressed.current!.isConnected ? pressed.current! : document.querySelector<HTMLElement>('.todo')!).focus() }} onSignedOut={onSignedOut} />}
       <UnlinkedReplies empNo={empNo} open={panel === 'reply'} onOpen={(open) => onPanel(open ? 'reply' : undefined)} onSignedOut={onSignedOut} />
       <CodeMappings open={panel === 'code'} onOpen={(open) => onPanel(open ? 'code' : undefined)} onSignedOut={onSignedOut} />
     </>

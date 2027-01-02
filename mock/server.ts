@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
-import { answerHold } from './hold.ts'
+import { answerHold, linesOf } from './hold.ts'
 import { answerMail, askAgain, askJobs, closeRfq, draftsOf, legalJobs, writeNotices } from './mail.ts'
 import { answerNego, proposals } from './nego.ts'
 import { answerQuotes, latestOf, sentOf } from './quotes.ts'
@@ -368,7 +368,7 @@ createServer(async (req, res) => {
     const at = Number(pr[1]) % 1000 // 번호로 찾은 ID는 pr-1002, 할 일 목록의 ID는 pr-2임
     const found = [...summaries.values()][at]
     if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
-    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, asOf: new Date().toISOString(), lines: (at === 3 ? [3, 4] : at === 2 ? [2, 12] : [at]).map((i, k) => ({ purchaseRequestLineId: `line-${i}`, lineNo: k + 1, erpItemCode: `VDF-${100 + i}`, itemName: [...summaries.values()][i].items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', stage: k ? null : 'RFQ', evalRunStatus: k ? 'EVALUATING' : 'DONE', onHold: false, rfqVendorStatuses: [...rfqOf(1000 + i).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + i}-${id}`, vendorId: id, vendorName: nameOf(id), status })) })) } })
+    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, asOf: new Date().toISOString(), lines: linesOf(1000 + at).map((n) => n - 1000).map((i, k) => ({ purchaseRequestLineId: `line-${i}`, lineNo: k + 1, erpItemCode: `VDF-${100 + i}`, itemName: [...summaries.values()][i].items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', stage: k ? null : 'RFQ', evalRunStatus: k ? 'EVALUATING' : 'DONE', onHold: heldAt.has(1000 + i), rfqVendorStatuses: [...rfqOf(1000 + i).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + i}-${id}`, vendorId: id, vendorName: nameOf(id), status })) })) } })
   }
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)
@@ -584,7 +584,7 @@ createServer(async (req, res) => {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(400)
-    const n = Number(line[1])
+    const n = Number(line[1]) % 1000 + 1000 // 구매요청 상세의 품목 ID는 line-3, 대화의 ID는 line-1003임
     if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     if (n === 1015 && !lineReads++) return fail('ERP_UNAVAILABLE', '품목 상세를 불러오지 못했습니다.')
     const rfq = rfqOf(n)
@@ -593,7 +593,7 @@ createServer(async (req, res) => {
     const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, replyDeadline: deadlineOf(rfq, vendorId), needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : draftsOf(workOf(n), vendorId) }))
     const moved = vendors.filter((v) => !['SELECTED', 'REMOVED'].includes(v.status))
     const stage = sentOf(n).length && sentOf(n).every((t) => t.status === 'DONE') ? 'ERP_TRANSFER' : latestOf(n).comparisonId ? 'COMPARE' : moved.some((v) => ['REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status)) ? 'REPLY' : moved.some((v) => v.drafts.some((d) => d.sentAt)) ? 'RFQ' : runOf(n)?.status === 'DONE' ? 'RECOMMEND' : null
-    return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
+    return json(200, { data: { purchaseRequestLineId: `line-${line[1]}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
   }
 
   // U-050

@@ -416,8 +416,8 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       }} />
         : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
           : !info?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
-      {detail && panel === 'alert' && <AlertPanel key={detail.nth} detail={detail} onClose={() => { setPanel(undefined); document.querySelector<HTMLElement>('.alert-btn')?.focus() }} onSignedOut={onSignedOut} />}
-      {lineId && prNo && panel === 'request' && <AlertPanel detail={{ requestNo: prNo, lineIds: [] }} changes={reads + alerted} onClose={() => { setPanel(undefined); number.current?.focus() }} onSignedOut={onSignedOut} />}
+      {detail && panel === 'alert' && <AlertPanel key={detail.nth} me={me} detail={detail} onClose={() => { setPanel(undefined); document.querySelector<HTMLElement>('.alert-btn')?.focus() }} onSignedOut={onSignedOut} />}
+      {lineId && prNo && panel === 'request' && <AlertPanel me={me} detail={{ requestNo: prNo, lineIds: [] }} changes={reads + alerted} onClose={() => { setPanel(undefined); number.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}

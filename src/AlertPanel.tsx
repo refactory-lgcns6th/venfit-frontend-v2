@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { apiPart, ApiError, goneOf, requestIdOf, type Gone } from './api'
+import { apiPart, ApiError, goneOf, requestIdOf, type Gone, type Me } from './api'
 import { amount, momentOf, specsOf } from './format'
-import { holdsEnded, watchHolds } from './hold'
+import { hideShown, holdsEnded, watchHolds } from './hold'
+import { HoldPanel } from './HoldPanel'
 import { targetsOf, type AlertDetail } from './notifications'
 import { Panel } from './Panel'
 import { closedOf, type Closed } from './recommend'
@@ -13,12 +14,14 @@ type Line = Closed & { purchaseRequestLineId: string; lineNo: number; itemName: 
 type Request = { erpPrNo: string; asOf: string; lines: Line[] }
 type Read = { request?: Request; transfer?: Transfer; partial: boolean }
 
-// 알림, 첫 화면의 할 일, 대화의 PR 번호에서 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보기만 하고 처리는 품목의 대화에서 함
-export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: AlertDetail | { requestNo: string; lineIds: string[] }; changes?: number /* 바뀌면 다시 읽음 */; onClose: () => void; onSignedOut: () => void }) {
+// 알림, 첫 화면의 할 일, 대화의 PR 번호에서 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보류와 재개만 여기서 하고 나머지는 품목의 대화에서 함
+export function AlertPanel({ me, detail, changes = 0, onClose, onSignedOut }: { me: Pick<Me, 'empNo' | 'displayName'>; detail: AlertDetail | { requestNo: string; lineIds: string[] }; changes?: number /* 바뀌면 다시 읽음 */; onClose: () => void; onSignedOut: () => void }) {
   const [read, setRead] = useState<Read>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
+  const [holding, setHolding] = useState<{ lineId: string; name: string; prNo: string; open: boolean }>() // 보류·재개를 연 품목. 닫은 뒤에는 누른 버튼을 찾는 데만 씀
+  const opener = useRef<HTMLButtonElement>(null)
   const held = useSyncExternalStore(watchHolds, holdsEnded)
   const top = useRef<HTMLDivElement>(null)
   const retry = useRef<HTMLButtonElement>(null)
@@ -55,9 +58,12 @@ export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: 
     return () => stop.abort()
   }, [tries, changes, held])
 
+  useEffect(() => { if (holding && !holding.open) opener.current?.focus() }, [holding])
+
   const { request, transfer, partial } = read ?? {}
   const { targets, missing } = targetsOf(request?.lines ?? [], sent || !request ? [] : detail.lineIds)
   const again = state === 'failed' ? !gone || gone.again : state === 'done' && (partial || missing > 0 || transfer?.status === 'EXECUTING')
+  if (holding?.open) return <HoldPanel me={me} prNo={holding.prNo} lineId={holding.lineId} itemName={holding.name} changes={changes + held} onClose={() => setHolding({ ...holding, open: false })} onSignedOut={onSignedOut} />
   return (
     <Panel title={what} onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{sent ? detail.prNo : request?.erpPrNo ?? '구매요청'}</b>{request && <span>품목 {request.lines.length}개 · {momentOf(request.asOf)} 기준</span>}</div>
@@ -77,6 +83,10 @@ export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: 
             <p className="muted">{[amount(l.requestedQty, l.requestedUom), specsOf(l.specs)].filter(Boolean).join(' · ')}</p>
             <p>{closedOf(l) || [l.onHold && '보류 중', progressOf(l)].filter(Boolean).join(' · ')}</p>
           </div>
+          {!closedOf(l) && <button type="button" className="btn btn-sec" aria-label={`${l.lineNo}번 ${l.itemName} 보류·재개`} ref={holding?.lineId === l.purchaseRequestLineId ? opener : undefined} onClick={() => {
+            hideShown()
+            setHolding({ lineId: l.purchaseRequestLineId, name: l.itemName, prNo: request.erpPrNo, open: true })
+          }}>보류·재개</button>}
         </section>
       ))}
       {transfer && <div><Receipts transfer={transfer} /></div>}

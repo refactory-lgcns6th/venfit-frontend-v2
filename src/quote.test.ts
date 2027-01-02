@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -79,4 +79,39 @@ test('읽지 못한 견적은 첨부가 있는지에 따라 볼 곳을 알림', 
   const failed = { ...quote, status: 'EXTRACT_FAILED' }
   assert.match(standingOf({ ...failed, sourceCandidates: [{ rawDocId: 'a', name: '견적서.pdf' }] }), /첨부를 직접/)
   assert.match(standingOf(failed), /회신 본문을 직접/)
+})
+
+test('고칠 값과 근거가 모두 있어야 저장하고, 맞지 않다고 표시할 때는 값을 보내지 않음', () => {
+  const fix = { name: 'finalAmount', status: 'BUYER_CONFIRMED' as const, value: ' 180,000 ', evidence: ' 전화로 확인 ' }
+  assert.equal(lackOf(fix), undefined)
+  assert.match(lackOf({ ...fix, name: '' })!, /항목/)
+  assert.match(lackOf({ ...fix, status: undefined })!, /골라/)
+  assert.match(lackOf({ ...fix, value: ' ' })!, /값/)
+  assert.match(lackOf({ ...fix, evidence: ' ' })!, /근거/)
+  assert.equal(lackOf({ ...fix, status: 'MISMATCH', value: '' }), undefined)
+  assert.deepEqual(patchOf(fix), { fields: [{ name: 'finalAmount', status: 'BUYER_CONFIRMED', value: '180,000', evidence: '전화로 확인' }] })
+  assert.deepEqual(patchOf({ ...fix, status: 'MISMATCH' }), { fields: [{ name: 'finalAmount', status: 'MISMATCH', evidence: '전화로 확인' }] })
+  assert.equal(patchOf({ ...fix, name: 'itemMatch', value: '' }).fields[0]!.value, true)
+})
+
+test('읽은 견적과 본문으로만 온 읽지 못한 견적의 값을 고칠 수 있음', () => {
+  assert.deepEqual(['VALID', 'INCOMPLETE', 'VERSION_CONFIRM_WAIT', 'SUPERSEDED', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => fixable({ ...quote, status, sourceDocId: 'a' })), [true, true, true, false, false, false])
+  const failed = { ...quote, status: 'EXTRACT_FAILED', sourceDocId: null }
+  assert.equal(fixable(failed), true)
+  assert.equal(fixable({ ...failed, sourceCandidates: [{ rawDocId: 'a', name: '견적서.pdf' }] }), false)
+  assert.equal(fixable({ ...failed, convertStatus: 'BLOCKED' }), false)
+})
+
+test('바꿀 수 없는 견적이면 이유를 알림', () => {
+  assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }, '값을'), '업체를 이미 선정한 품목이라 값을 바꿀 수 없어요.')
+  assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }, '값을'), '제외된 업체입니다.')
+})
+
+test('이미 다르다고 나온 값은 확인만 받고, 맞지 않다고 고른 답을 확인으로 바꾸지 않음', () => {
+  const fix = { name: 'unitPrice', value: '', evidence: '전화' }
+  const unlike = { ...quote, mismatches: [{ name: 'unitPrice', mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }] }
+  assert.deepEqual([onlyConfirm(quote, fix), onlyConfirm(unlike, fix), onlyConfirm({ ...quote, status: 'EXTRACT_FAILED' }, fix)], [false, true, true])
+  assert.equal(onlyConfirm(unlike, { ...fix, status: 'MISMATCH' }), false)
+  assert.deepEqual([quote, unlike].map((q) => alreadyMarked(q, { ...fix, status: 'MISMATCH' })), [false, true])
+  assert.equal(alreadyMarked(unlike, { ...fix, status: 'BUYER_CONFIRMED' }), false)
 })

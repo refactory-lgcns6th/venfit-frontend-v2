@@ -400,6 +400,11 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .choice .chk { flex: none; margin-top: 2px; }
 .choice .muted { display: block; }
 
+/* 견적 값 고치기 */
+.fix { margin-top: 14px; outline: none; }
+.fix > * + :not(:empty) { margin-top: 14px; }
+.fix-acts { display: flex; gap: 8px; }
+
 /* 일하는 중: 마스코트 둘레와 입력창 테두리에 빛이 돎 */
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes ring { to { --spin: 360deg; } }

@@ -13,7 +13,7 @@ import { useResult } from './useResult'
 type Props = {
   empNo: string
   name: string
-  what: '견적요청' | '재문의' | '협상'
+  what: '견적요청' | '재문의' | '협상' | '통지'
   draftId: string
   changes: number // 대화에서 메일이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -24,7 +24,7 @@ type Props = {
   onClose: () => void
   onStay: () => void
   onSent: () => void // 발송 상태가 바뀌었을 수 있음
-  onDropped: (text: string) => void // 협상 목표가 바뀌어 이 초안이 닫힘
+  onDropped?: (text: string) => void // 협상 목표가 바뀌어 이 초안이 닫힘
   onSignedOut: () => void
 }
 type Said = { text: string; error?: true; status?: Result['status']; revoking?: true }
@@ -190,7 +190,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
     } catch (e) {
       again = renewable(e as ApiError)
       if (isEnded(e as ApiError)) ended.add(draftId)
-      if ((e as ApiError).code === 'TARGET_NOT_APPROVED') onDropped(refusedOf(e as ApiError))
+      if ((e as ApiError).code === 'TARGET_NOT_APPROVED') onDropped?.(refusedOf(e as ApiError))
       throw e
     } finally {
       if (again) keys.delete(about)
@@ -291,7 +291,8 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
       {notice?.waiting && !word && !doing && <p>메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.</p>}
       {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
       {notice?.unsent && last && notSent(last.status) && !word && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
-      {unwritten && !doing && <p>아직 다 쓰지 못한 초안이에요. 다시 확인해도 그대로면 {what === '협상' ? '협상 목표' : '업체 회신의 견적 내용'}에서 다시 만들어 주세요.</p>}
+      {what === '통지' && notice?.unsent && last && notSent(last.status) && !doing && <p>ERP에서 견적요청을 이미 취소했다면 이 메일은 보낼 수 없어요. ERP에서 견적요청 상태를 확인해 주세요.</p>}
+      {unwritten && !doing && <p>아직 다 쓰지 못한 초안이에요. 다시 확인해도 그대로면 {{ 협상: '협상 목표', 재문의: '업체 회신의 견적 내용', 통지: '통지 메일 카드' }[what]}에서 다시 만들어 주세요.</p>}
       {what === '견적요청' && notice?.empty && !doing && <p>아직 내용이 없는 초안이에요. 이 업체를 견적요청 대상에서 뺐다가 다시 골라 주세요.</p>}
       {writable && !editing && !doing && (legal?.asking || legal?.needsAck) && <p>아래에서 법률 근거 검토를 마쳐야 보낼 수 있어요.</p>}
       {notice?.hold && <p>보류 중이에요. 사유: {notice.hold}</p>}

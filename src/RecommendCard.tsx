@@ -6,8 +6,9 @@ import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { linking } from './LinkForm'
+import { NoticeCard, noticeKey } from './NoticeCard'
 import { marks } from './ReplyPanel'
-import { askRefusedOf, jobOf, negoRefusedOf, rejectedOf, repliedTo, seenIn, underway, written, type Ask, type Rfq } from './rfq'
+import { askRefusedOf, jobOf, negoRefusedOf, noticesOf, rejectedOf, repliedTo, seenIn, underway, written, type Ask, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
@@ -306,6 +307,9 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined, held)
   const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const sent = underway(rfq)
+  const notices = closed ? noticesOf(rfq) : []
+  const noticeGone = !!panel?.startsWith('notice-') && !notices.some((v) => noticeKey(v.draftId) === panel)
+  useEffect(() => { if (noticeGone) onPanel() }, [noticeGone])
   const pickable = !!run && choosable(run) && !readOnly && !closed
   const jobs = [
     { ...jobOf({ ...reinquiry, made: asked, held: !!held, unread: rfqFailed }, closed ? [] : sent, '재문의'), recheck: () => { onStay(); reinquiry.recheck(); reload() } },
@@ -446,6 +450,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
+    {notices.length > 0 && <NoticeCard empNo={empNo} rfqId={rfq!.rfqId} vendors={notices} changes={changes} reading={reading} unread={rfqFailed} panel={panel} onPanel={onPanel} onStay={onStay} onChanged={reload} onSignedOut={onSignedOut} />}
     {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {
       onStay()
       setMailed(undefined)

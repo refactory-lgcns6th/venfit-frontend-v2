@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
+import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, noticeNoteOf, noticeRefusedOf, noticeSeen, noticesOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -141,4 +141,38 @@ test('보내지 못하고 닫힌 협상 메일의 까닭은 그 카드가 사라
   assert.deepEqual(droppedOf(drops, at(false)).map((d) => d.text), ['거절'])
   assert.deepEqual(droppedOf(drops, at(true)), [])
   assert.equal(drops.size, 0)
+})
+
+test('통지 메일은 견적요청을 보낸 업체에만 쓰고, 쓰다 멈췄거나 거절한 초안은 다시 만듦', () => {
+  const notice = (id: number, ...statuses: string[]) => {
+    const v = vendor(id, 'ENDED', '2026-12-26T00:00:00Z')
+    return { ...v, drafts: [...v.drafts, ...statuses.map((status, i) => ({ draftId: `t${id}-${i}`, kind: 'NOTICE_MAIL', status }))] }
+  }
+  const all = noticesOf(rfq(vendor(1, 'ENDED'), vendor(2, 'SELECTED'), notice(3), notice(4, 'WRITING'), notice(5, 'CLOSED', 'APPROVAL_WAIT', 'SUPERSEDED'), notice(6, 'EXECUTING'), notice(7, 'DONE')))
+  assert.deepEqual(all.map((v) => [v.rfqVendorId, v.draftId, v.pickable, v.open, v.unsent, v.text]), [
+    ['rv3', undefined, true, false, false, '초안 없음'], ['rv4', 't4-0', true, true, false, '초안 미완성'], ['rv5', 't5-1', false, true, true, '승인 대기'], ['rv6', 't6-0', false, true, false, '발송 중'], ['rv7', 't7-0', false, false, false, '발송 완료'],
+  ])
+  assert.deepEqual(noticesOf(null), [])
+})
+
+test('통지 메일 초안이 나온 것을 본 뒤에만 만들었다고 알리고, 보낸 업체는 세지 않음', () => {
+  const row = (id: string, over = {}) => ({ rfqVendorId: id, name: id, draftId: `t-${id}`, pickable: false, open: true, unsent: true, text: '', ...over })
+  const made = { ids: ['a', 'b'] }
+  const late = [row('a'), row('b', { pickable: true, unsent: false })]
+  assert.equal(noticeSeen(made, late), made)
+  assert.equal(noticeSeen(made, [row('a')]), made)
+  assert.deepEqual([noticeNoteOf(made, late, false)!.text, noticeNoteOf(made, late, true)!.text], ['만든 통지 메일 초안이 아직 나오지 않았어요.', '통지 메일 초안을 만들었는데 불러오지 못했어요.'])
+  assert.equal(noticeNoteOf(made, late, false)!.again, true)
+  const out = noticeSeen(made, [row('a'), row('b')])
+  assert.equal(out.out, true)
+  assert.match(noticeNoteOf(out, [row('a'), row('b'), row('c')], false)!.text, /^2곳의 .*승인하기 전에는/)
+  assert.match(noticeNoteOf(out, [row('a', { unsent: false }), row('b')], false)!.text, /^1곳의/)
+  assert.equal(noticeNoteOf(out, [row('a', { unsent: false }), row('b', { unsent: false, pickable: true })], false), undefined)
+})
+
+test('통지 메일 초안을 만들지 않은 까닭을 알리고, 접수됐는지 모르면 다시 확인하게 함', () => {
+  assert.match(noticeRefusedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '' }).text, /보내지 않은 곳/)
+  assert.match(noticeRefusedOf({ code: 'ALREADY_SENT', message: '' }).text, /발송 결과/)
+  assert.deepEqual(noticeRefusedOf({ code: 'REASON_REQUIRED', message: '사유를 입력해 주세요.' }), { text: '사유를 입력해 주세요.' })
+  assert.equal(noticeRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
 })

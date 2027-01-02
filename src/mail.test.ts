@@ -185,3 +185,9 @@ test('결과를 저장하지 못한 까닭을 알리고, 모르면 모른다고 
   assert.match(unresolvedOf({ code: 'MAIL_UNAVAILABLE', message: '' }), /저장하지 않았어요/)
   assert.equal(unresolvedOf({ code: 'VALIDATION_FAILED', message: '서버 문장' }), '서버 문장')
 })
+
+test('보류한 채 삭제돼도 통지 메일은 보낼 수 있음', () => {
+  const held = { holdReason: '예산 확인' }
+  assert.deepEqual([noticeOf(mail({ ...held, kind: 'NOTICE_MAIL' })).hold, noticeOf(mail({ ...held, kind: 'NOTICE_MAIL' })).sendable], [null, true])
+  assert.deepEqual([noticeOf(mail(held)).hold, noticeOf(mail(held)).sendable], ['예산 확인', false])
+})

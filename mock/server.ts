@@ -6,7 +6,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { answerHold } from './hold.ts'
-import { answerMail, askAgain, askJobs, draftsOf, legalJobs } from './mail.ts'
+import { answerMail, askAgain, askJobs, draftsOf, legalJobs, writeNotices } from './mail.ts'
 import { answerNego, proposals } from './nego.ts'
 import { answerQuotes, latestOf, sentOf } from './quotes.ts'
 import { answerReply, needsReply } from './reply.ts'
@@ -661,6 +661,29 @@ createServer(async (req, res) => {
     if (!known) console.log(`재문의 접수 ${n} ${rfqVendorId} ${missingFields}`)
     if (!known && missingFields.includes('vendorQuoteNo')) return res.destroy()
     return json(202, { data: { draftId: job.draftId, taskRunId: job.taskRunId } })
+  }
+
+  // U-125
+  const notices = url.pathname.match(/^\/api\/v1\/rfqs\/rfq-(\d+)\/notice-drafts$/)
+  if (notices && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    await wait(300)
+    const n = Number(notices[1])
+    const key = String(req.headers['idempotency-key'] ?? '')
+    const { rfqVendorIds, reason } = await readJson(req) as { rfqVendorIds?: string[]; reason?: string }
+    const ids = (rfqVendorIds ?? []).map((id) => Number(id.split('-')[2]))
+    if (!ids.length) return fail('NO_TARGET_SELECTED', '통지할 업체를 선택해 주세요.')
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (!key || !closed.has(n)) return fail('VALIDATION_FAILED', '구매요청이나 품목행이 삭제된 견적요청만 통지할 수 있습니다.')
+    if (ids.some((id) => !rfqOf(n).made.has(id))) return fail('VENDOR_NOT_ELIGIBLE', '견적요청을 보내지 않은 업체가 있습니다.')
+    const known = askJobs.some((j) => j.key === key)
+    const made = writeNotices(workOf(n), ids, key, reason)
+    if (typeof made === 'string') return fail(made, '통지 메일을 만들 수 없습니다.')
+    if (!known) console.log(`통지 접수 ${n} ${ids}`)
+    if (!known && reason.includes('유실')) return res.destroy()
+    return json(202, { data: { draftIds: made.map((j) => j.draftId), taskRunId: made[0].taskRunId } })
   }
 
   // U-043, U-044, U-045

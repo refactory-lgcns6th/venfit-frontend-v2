@@ -1,6 +1,7 @@
 // 메일의 가짜 응답. 업체의 상태는 server.ts의 견적요청(made)을 읽고 고침
 // 메일 제목에 '실패', '지연', '유실', 'ERP 대기', '종결', '충돌'을 쓰면 그 상황을 흉내 냄
 // 재문의(U-074)에서 최소 주문을 물으면 초안을 끝까지 쓰지 못하고, 결제 조건을 물으면 횟수를 다 쓴 것으로 보고, 견적번호를 물으면 처음 접수할 때 응답이 없음
+// 결과를 직접 정할 때(U-148) 근거에 '장애', '나감', '남음', '유실'을 쓰면 ERP 조회 실패, 나간 것이 확인됨, 보내기 전인 메일이 남음, 저장한 뒤 응답이 없음을 흉내 냄
 // 둘째 업체는 받는 사람을 buyer2@example.com으로 고쳐야 보낼 수 있고, 셋째 업체의 초안은 대체 모델이 씀
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -14,6 +15,7 @@ type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subj
 
 const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를 붙임
 const checked = new Set<string>()
+const resolved = new Map<string, unknown>() // 직접 정한 요청 키 → 결과
 const approved = new Map<string, string>() // 승인의 요청 키 → 발송
 
 const start = (mail: Mail, draftId: string, status: string, key = randomUUID() as string) => mail.sends.unshift({ executionId: randomUUID(), requestKey: key.replaceAll('-', ''), approvalId: randomUUID(), status, targetId: `${draftId}-v${mail.versionNo}`, startedAt: new Date().toISOString(), externalRef: null })
@@ -84,6 +86,27 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if (path === '/executions') {
     const targetId = url.searchParams.get('targetId')
     return json(200, { data: [...mails.values()].flatMap((m) => m.sends).filter((s) => s.targetId === targetId).slice(0, 1) }), true
+  }
+  const resolve = path.match(/^\/mail-sends\/([^/]+)\/resolve$/)
+  if (resolve) {
+    const { resolution, messageId, sentAt, documentClosed, evidenceNote: note = '' } = await readJson(req) as { resolution: string; messageId?: string; sentAt?: string; documentClosed?: boolean; evidenceNote?: string }
+    await wait(700)
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (resolved.has(key)) return json(200, { data: resolved.get(key) }), true
+    const mail = [...mails.values()].find((m) => m.sends.some((s) => s.executionId === resolve[1]))
+    const last = mail?.sends.find((s) => s.executionId === resolve[1])
+    if (!mail || !last) return fail('NOT_FOUND', '발송을 찾을 수 없습니다.'), true
+    if (note.length < 10) return fail('EVIDENCE_REQUIRED', '확인한 근거를 10자 이상 입력해 주세요.'), true
+    if (last.status !== 'UNKNOWN') return fail('ALREADY_COMPLETED', '결과를 확인할 수 없는 상태의 발송이 아닙니다.'), true
+    if (note.includes('장애')) return fail('MAIL_UNAVAILABLE', 'ERP에서 발송 결과를 확인하지 못했습니다.'), true
+    const sent = resolution === 'CONFIRMED_SENT'
+    if (sent ? !sentAt || !/^[1-9]\d*$/.test(messageId ?? '') : !documentClosed) return fail('VALIDATION_FAILED', sent ? 'ERP에서 찾을 수 없는 메일 번호입니다.' : 'ERP에 남은 메일 문서를 닫았는지 확인해 주세요.'), true
+    last.status = sent || note.includes('나감') ? 'SUCCEEDED' : 'NOT_PROCESSED'
+    const work = workOf(mail.n)
+    move(work, mail, last.status === 'SUCCEEDED' ? 'REPLY_WAIT' : work.closed ? 'ENDED' : 'DRAFT_APPROVAL_WAIT')
+    resolved.set(key, { executionId: last.executionId, status: last.status, messageId, erpLookupStatus: note.includes('나감') ? 'SENT' : note.includes('남음') ? 'QUEUED' : 'UNKNOWN', resolvedBy: 'E1001', resolvedAt: new Date().toISOString() })
+    if (note.includes('유실')) return res.destroy(), true
+    return json(200, { data: resolved.get(key) }), true
   }
   const send = path.match(/^\/(?:mail-sends\/([^/]+)\/reconcile|mail-approvals\/([^/]+)\/revoke)$/)
   if (send) {

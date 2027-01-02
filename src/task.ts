@@ -10,3 +10,6 @@ export async function statusOf(read: () => Promise<Read>, isHeld?: () => Promise
   if (!paused(now)) return now.status
   return await isHeld() ? 'HELD' : 'TAKEN'
 }
+
+// 백엔드가 접수 기록을 보기 전에 돌려주는 오류. 응답을 잃은 요청을 같은 키로 다시 확인하다 받으면 앞 요청이 접수됐는지 아직 모름
+export const beforeRecord = ({ code }: { code: unknown }) => code === 'NETWORK_NOT_ALLOWED' || code === 'FORBIDDEN' || code === 'ERP_UNAVAILABLE'

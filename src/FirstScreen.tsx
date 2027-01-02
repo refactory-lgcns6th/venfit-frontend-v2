@@ -10,7 +10,7 @@ import { missedOf, noteOf, requestItem, rowsOf, taskItem, type Briefing, type It
 const FIRST = 5
 const RECENT = 3
 
-type Props = { empNo: string; name: string; onAsk: (text: string) => void; onSignedOut: () => void }
+type Props = { empNo: string; name: string; panel?: string; onPanel: (key?: string) => void; onAsk: (text: string) => void; onSignedOut: () => void }
 type State<T> = { rows: T[]; partial: boolean; missed?: string; asOf?: string }
 
 // 첫 화면의 인사와 목록. 불러오기, 실패, 다시 불러오기는 두 역할이 같음
@@ -74,10 +74,9 @@ function List({ label, items, busy, error, barred, partial, missed, none, again,
 }
 
 // 구매 담당자(U-030)
-export function BuyerHome({ empNo, name, onAsk, onSignedOut }: Props) {
+export function BuyerHome({ empNo, name, panel, onPanel, onAsk, onSignedOut }: Props) {
   const [prs, setPrs] = useState<Record<string, PurchaseRequest | null>>({}) // 없으면 읽는 중, null이면 실패
   const [all, setAll] = useState(false)
-  const [panel, setPanel] = useState<'reply' | 'code'>() // 패널은 한 번에 하나만 엶
   const idsOf = (rows: Row[]) => [...new Set(rows.map((r) => r.purchaseRequestId))]
   // 하나가 늦어도 목록은 먼저 보이게 도착하는 대로 채움
   // shortcut: 구매요청마다 U-021을 한 번씩 부름. U-030이 PR 번호와 품목명을 주면 없앰
@@ -114,8 +113,8 @@ export function BuyerHome({ empNo, name, onAsk, onSignedOut }: Props) {
     <>
       <Home name={name} text={rows.length && !data!.partial ? `오늘 볼 일이 ${rows.length}건 있어요` : '안녕하세요'} note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
       <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] === null)} rest={rows.length - shown.length} onLoad={load} onMore={showAll} />
-      <UnlinkedReplies empNo={empNo} open={panel === 'reply'} onOpen={(open) => setPanel(open ? 'reply' : undefined)} onSignedOut={onSignedOut} />
-      <CodeMappings open={panel === 'code'} onOpen={(open) => setPanel(open ? 'code' : undefined)} onSignedOut={onSignedOut} />
+      <UnlinkedReplies empNo={empNo} open={panel === 'reply'} onOpen={(open) => onPanel(open ? 'reply' : undefined)} onSignedOut={onSignedOut} />
+      <CodeMappings open={panel === 'code'} onOpen={(open) => onPanel(open ? 'code' : undefined)} onSignedOut={onSignedOut} />
     </>
   )
 }

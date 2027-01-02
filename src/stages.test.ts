@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missedStage, ofDraft, ofLine, stagesOf } from './stages.ts'
+import { missedStage, ofDraft, ofLine, progressOf, stagesOf } from './stages.ts'
 
 const done = (status: string, stage: string | null = null) => stagesOf({ status, stage })?.done
 
@@ -51,4 +51,12 @@ test('다시 읽지 못하면 앞 결과를 남기고, 볼 수 없게 됐으면 
     assert.equal(left, undefined)
     assert.match(gone!.text, /^진행 단계를 /)
   }
+})
+
+test('상세는 품목마다 마지막으로 끝낸 단계를 보이고, 추천 전에는 추천 실행의 상태를 보임', () => {
+  assert.equal(progressOf({ stage: 'RFQ', evalRunStatus: 'DONE' }), '견적 요청 완료')
+  assert.equal(progressOf({ stage: null, evalRunStatus: 'EVALUATING' }), '업체 추천 진행 중')
+  for (const [evalRunStatus, text] of [['FAILED', '실패'], ['STOPPED', '중단'], ['DONE', '완료']]) assert.equal(progressOf({ stage: null, evalRunStatus }), `업체 추천 ${text}`)
+  assert.equal(progressOf({ stage: null }), '업체 추천 완료 전')
+  for (const stage of [undefined, '', 'NEW_STAGE']) assert.equal(progressOf({ stage }), '진행 단계를 확인할 수 없어요.')
 })

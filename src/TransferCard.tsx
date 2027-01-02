@@ -18,6 +18,30 @@ const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
 const LOADING = 'ERP 접수 결과를 불러오고 있어요.'
 const LOST = '방금 요청이 처리됐는지도 확인하지 못했어요.'
 
+// 업체별 접수 결과와 보내지 않은 견적
+export function Receipts({ transfer: t }: { transfer: Transfer }) {
+  return (
+    <>
+      {t.receipts.length > 0 && (
+        <div className="tbl-wrap">
+          <table>
+            <thead><tr><th>업체</th><th>접수 결과</th></tr></thead>
+            <tbody>
+              {t.receipts.map((r) => (
+                <tr key={r.handoffReceiptId}>
+                  <th scope="row" className="vname"><b>{nameOf(r)}</b></th>
+                  <td className="why">{receiptOf(r)}{r.lastCheckedAt && <span className="sub">마지막 확인 {whenOf(r.lastCheckedAt)}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {t.status !== 'APPROVAL_WAIT' && t.excluded.length > 0 && <div className="card-note"><p>보내지 않은 견적: {excludedOf(t).join(', ')}</p></div>}
+    </>
+  )
+}
+
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
 export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }: { lineId: string; held: boolean; /* 보류 중 */ from?: RefObject<HTMLElement | null>; /* 방금 선정한 카드 */ onStay: () => void; onGone: () => void; /* 위의 표도 볼 수 없게 됐을 수 있음 */ onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
@@ -204,22 +228,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         return (
           <Fragment key={t.draftId}>
             {i > 0 && <div className="card-part"><div className="card-body"><p>{headOf(t)}</p></div></div>}
-            {t.receipts.length > 0 && (
-              <div className="tbl-wrap">
-                <table>
-                  <thead><tr><th>업체</th><th>접수 결과</th></tr></thead>
-                  <tbody>
-                    {t.receipts.map((r) => (
-                      <tr key={r.handoffReceiptId}>
-                        <th scope="row" className="vname"><b>{nameOf(r)}</b></th>
-                        <td className="why">{receiptOf(r)}{r.lastCheckedAt && <span className="sub">마지막 확인 {whenOf(r.lastCheckedAt)}</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {t.status !== 'APPROVAL_WAIT' && t.excluded.length > 0 && <div className="card-note"><p>보내지 않은 견적: {excludedOf(t).join(', ')}</p></div>}
+            <Receipts transfer={t} />
             {typing && <ReceiptForm key={typing.handoffReceiptId} receiptId={typing.handoffReceiptId} name={nameOf(typing)} locked={!!busy} onSave={(checked) => void settle(t, typing, checked)} onClose={() => setOpen(undefined)} />}
             {openOf(t) && (
               <div className="card-foot">

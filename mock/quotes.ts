@@ -74,7 +74,11 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
 }
 
 const transfers = new Map<string, Record<string, any>>() // 요청 키별로 받은 선정
-const sentToErp = new Map<number, Record<string, any>>() // ERP로 보낸 전송. 품목 번호 뒤에 9를 붙인 것은 추가 전송
+const sentToErp = new Map<number, Record<string, any>>([[2, { // ERP 전송 결과 알림이 가리킴
+  draftId: 'erp-2', status: 'PARTIAL', approvedBy: 'E2001', approvedAt: '2027-01-01T01:00:00Z', firstExecutedAt: '2027-01-01T01:00:00Z', completedAt: null,
+  receipts: [['한빛정밀', 'RECEIVED', '801798530', true], ['대성기공', 'UNKNOWN', null, null]].map(([vendorName, status, receiptNo, matched], i) => ({ handoffReceiptId: `hr-2-${i}`, rfqVendorId: `rv-2-${i + 1}`, vendorName, quoteId: `q-2-${i + 1}`, lastCheckedAt: '2027-01-01T01:00:00Z', status, receiptNo, revision: receiptNo && 1, rejectReason: null, matched })),
+  excluded: [{ rfqVendorId: 'rv-2-3', vendorName: '새론테크', reason: 'NO_VALID_QUOTE' }],
+}]]) // ERP로 보낸 전송. 품목 번호 뒤에 9를 붙인 것은 추가 전송
 const afterQuotes = new Map<number, Record<string, any>>() // 전송이 끝난 뒤에 온 견적
 export const sentOf = (n: number) => [sentToErp.get(n), sentToErp.get(n * 10 + 9)].filter((t) => !!t).map(({ draftId, status, approvedAt, receipts }) => ({ draftId, status, approvedAt, receipts }))
 const hashOf = (t: Record<string, any>) => `hash-${t.draftId}-${t.versionNo ?? 1}`

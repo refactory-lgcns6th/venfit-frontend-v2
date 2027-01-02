@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { AlertPanel } from './AlertPanel'
 import { AuditPanel } from './AuditPanel'
 import { Card } from './Card'
 import { Composer } from './Composer'
@@ -13,6 +14,7 @@ import { BuyerHome, RequesterHome } from './FirstScreen'
 import { hideShown, holdsEnded, isHold, pressable, watchHolds, type HoldAction } from './hold'
 import { HoldCard } from './HoldForm'
 import { HoldPanel } from './HoldPanel'
+import type { AlertDetail } from './notifications'
 import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
@@ -51,18 +53,20 @@ type Props = {
   answers: Record<string, Answered>
   onAnswered: (turnId: string, answered: Answered) => void
   alerted: number // 늘어나면 보던 대화는 그대로 두고 카드만 다시 읽음
+  detail?: AlertDetail & { nth: number } // 알림을 누를 때마다 바뀜
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, outcomes, answers, alerted, onOutcome, onAnswered, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, outcomes, answers, alerted, detail, onOutcome, onAnswered, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
-  const [panel, setPanel] = useState<string>() // 열린 상세 패널
+  const [panel, setPanel] = useState<string>() // 열린 상세 패널. 첫 화면과 카드도 함께 써서 한 번에 하나만 열림
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
   const [staged, setStaged] = useState<StageRead>() // 구매 담당자가 보는 품목의 진행 단계
+  useEffect(() => { if (detail) setPanel('alert') }, [detail])
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const holder = useRef<HTMLButtonElement>(null)
   const recorder = useRef<HTMLButtonElement>(null)
@@ -406,12 +410,13 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       }} />
         : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
           : !summary?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
+      {detail && panel === 'alert' && <AlertPanel key={detail.nth} detail={detail} onClose={() => { setPanel(undefined); document.querySelector<HTMLElement>('.alert-btn')?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
-          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={askFrom} onSignedOut={onSignedOut} />}
+          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} panel={panel} onPanel={setPanel} onAsk={askFrom} onSignedOut={onSignedOut} />}
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onLine={(read) => setStaged((old) => read instanceof Error ? missedStage(old, (read as ApiError).code) : { row: ofLine(read) })} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>

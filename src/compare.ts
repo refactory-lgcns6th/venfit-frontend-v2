@@ -42,6 +42,7 @@ function basisOf({ kind, leadTimeDays, deliveryRaw }: NonNullable<CompareRow['ar
 }
 
 const meetsOf = (met?: boolean | null) => met == null ? undefined : met ? '희망 입고일에 맞아요' : '희망 입고일보다 늦어요'
+export const arrivalOf = (r: Pick<CompareRow, 'expectedArrivalDate' | 'meetsRequestedDate'>) => [r.expectedArrivalDate && day(r.expectedArrivalDate), meetsOf(r.meetsRequestedDate)]
 
 type Checked = Pick<Quote, 'fieldStatus' | 'sourceLocations' | 'finalAmount'> // U-070. 비교표에는 담당자가 확인한 근거와 원문 위치가 없음
 const because = (why?: string) => why ? ` 근거: ${why}` : ''

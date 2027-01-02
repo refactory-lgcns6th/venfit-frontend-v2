@@ -56,7 +56,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
-  const versions = useRef(shownDrafts.get(conversationId ?? '') ?? new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
+  const versions = useRef(new Map(shownDrafts.get(conversationId ?? ''))) // 구매요청 초안마다 마지막으로 본 버전. 떠난 화면에 늦게 온 응답이 이 화면의 버전을 올리지 않게 복사함
   const awaited = useRef(new Map<string, (d: Draft) => boolean>()) // 버전만으로는 최신인지 모를 때 초안이 갖춰야 할 것
   const lastDraft = useRef<string>(undefined)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -124,7 +124,6 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   // U-015. 동의해서 만든 초안을 물은 답변 아래에 이음
   const agreed = (messageId: string, purchaseRequestId: string, versionNo: number) => {
     versions.current.set(purchaseRequestId, Math.max(versionNo, versions.current.get(purchaseRequestId) ?? 0))
-    shownDrafts.set(id.current!, versions.current)
     lastDraft.current = purchaseRequestId
     setLines((all) => all.map((l) => l.id === messageId ? { ...l, drafts: [...(l.drafts ?? []).filter((d) => d !== purchaseRequestId), purchaseRequestId] } : l))
     void showDraft(purchaseRequestId)
@@ -180,6 +179,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       if (!id.current) {
         const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
         id.current = created.conversationId
+        shownDrafts.set(id.current, versions.current)
         onCreated(created.conversationId)
         holdSending(me.empNo, id.current, text)
       }
@@ -192,7 +192,6 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         } else if (type === 'draft.updated') {
           const { purchaseRequestId, versionNo } = data as Draft
           versions.current.set(purchaseRequestId, versionNo)
-          shownDrafts.set(id.current, versions.current)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
           setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
@@ -247,7 +246,10 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
 
   useEffect(() => {
     left.current = false
-    if (id.current) void load()
+    if (id.current) {
+      shownDrafts.set(id.current, versions.current)
+      void load()
+    }
     return () => {
       left.current = true
       running.current?.abort()
@@ -255,6 +257,14 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     }
     // 다른 대화로 옮기면 App이 key를 바꿔 새로 그림
   }, [])
+
+  // 답하는 중에 다른 대화에 다녀와도 이어지게, 카드가 아니라 남긴 결과를 보고 이음
+  useEffect(() => {
+    for (const l of lines) {
+      const draft = l.consent && answers[l.consent.turnId]?.draft
+      if (draft && draft.versionNo > (versions.current.get(draft.purchaseRequestId) ?? -1)) agreed(l.id, draft.purchaseRequestId, draft.versionNo)
+    }
+  }, [lines, answers])
 
   // 맨 아래를 보고 있을 때만 새 글을 따라 내려감. 조금이라도 위로 올리면 멈춤
   const thread = useRef<HTMLDivElement>(null)
@@ -333,7 +343,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onDraft={(d, versionNo) => agreed(l.id, d, versionNo)} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}</div></div>)}
           {waiting && <div className="msg-ai working enter"><span className="ai-mark" aria-hidden="true" /><p><span className="shimmer">요청을 읽는 중</span></p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>

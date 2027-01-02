@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choosable, closedOf, evidenceOf, excludedOf, judgedOf, judgmentsOf, needsAck, refusedOf, shownOf, specOf, stateOf, tradesOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
+import { choosable, closedOf, diggable, digRefusedOf, evidenceOf, excludedOf, findingOf, judgedOf, judgmentsOf, needsAck, refusedOf, renewed, shownOf, specOf, stateOf, tradesOf, unknownsOf, usedUp, vendorInfoOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { evalCandidateId: 'c1', vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
 const judge = (verdict: 'MET' | 'UNKNOWN', criterionKey = 'mock', isRequired = false) => ({ criterionKey, isRequired, verdict })
@@ -51,6 +51,8 @@ test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 
   assert.match(stateOf(shownOf([dig({ status: 'COLLECTING' })])!)!.text, /조사하고 있어요/) // 새로고침해 앞 추천을 모름
   assert.deepEqual(stateOf(dig({ status: 'FAILED' })), { text: '확인 안 된 조건을 끝까지 조사하지 못했어요.' })
   assert.equal(shownOf([]), null)
+  const done = dig({ status: 'DONE', result: 'RECOMMENDED' })
+  assert.deepEqual([done, dig({ status: 'DONE', result: 'LOOKUP_FAILED' }), run({ ...done, next: { by: 'EVIDENCE_REQUEST', stopped: '끝까지 못함' } }), run()].map(renewed), [true, false, false, false])
 })
 
 test('재추천하는 동안과 마치지 못했을 때도 앞 추천을 보여 줌', () => {
@@ -148,4 +150,37 @@ test('보류한 품목은 진행 중이라고 하지 않고, 끝난 결과의 �
   for (const r of [run({ status: 'EVALUATING' }), run({ status: 'COLLECTING', trigger: 'EVIDENCE_REQUEST' }), run({ status: 'EVALUATING', trigger: 'ADDED_CONDITION' })]) assert.match(stateOf(r, true)!.text, /^보류 중이에요\. 재개하면/)
   assert.deepEqual(stateOf(run({ status: 'FAILED' }), true), stateOf(run({ status: 'FAILED' })))
   assert.equal(stateOf(run(), true), undefined)
+})
+
+test('추가 후보 요청의 응답을 받지 못하면 같은 키로 다시 보내게 함', () => {
+  for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.equal(findingOf({ code, message: '' }).lost, true) // 시간 초과는 code가 숫자임
+  assert.deepEqual([findingOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })].map((f) => [f.lost, f.recheck]), [[undefined, true]])
+  assert.deepEqual(findingOf({ code: 'NOT_FOUND', message: '없음' }), { text: '없음' })
+  assert.match(findingOf({ code: 'VALIDATION_FAILED', message: '', details: [{ field: 'evalRunId' }] }).text, /추가로 추천할 업체가 없어요/)
+  assert.equal(findingOf({ code: 'VALIDATION_FAILED', message: '서버 문장', details: [] }).text, '서버 문장')
+})
+
+test('추천이 0곳이어도 조사할 수 있고, 후보가 없거나 조사 중이면 할 수 없음', () => {
+  assert.deepEqual([run(), run({ result: 'NONE', vendors: [] }), run({ trigger: 'EVIDENCE_REQUEST', status: 'FAILED' }), run({ next: { by: 'EVIDENCE_REQUEST', stopped: '끝까지 못함' } })].map(diggable), [true, true, true, true])
+  assert.deepEqual([run({ result: 'NONE', noneReason: 'NO_CANDIDATE' }), run({ next: { by: 'EVIDENCE_REQUEST', stopped: false } }), run({ status: 'EVALUATING' }), run({ result: 'LOOKUP_FAILED' })].map(diggable), [false, false, false, false])
+})
+
+test('자료로 확인할 수 있는 미확인 조건만 묶어서 조사할 수 있고, 영업 상태는 뺌', () => {
+  const judged = (criterionKey: string, verdict: 'MET' | 'UNKNOWN') => ({ criterionKey, criterionSource: 'BASE', verdict, reason: criterionKey, evidences: [] })
+  const found = { judgments: [judged('A', 'UNKNOWN'), judged('B', 'UNKNOWN'), judged('C', 'MET'), judged('D', 'UNKNOWN'), judged('E', 'UNKNOWN')], unknownItems: [] } as unknown as Evidence
+  const criteria = [{ criterionKey: 'A', metaCode: 'cert' }, { criterionKey: 'B', metaCode: 'cert' }, { criterionKey: 'C', metaCode: 'moq' }, { criterionKey: 'D', metaCode: 'business_status' }, { criterionKey: 'E' }].map((c) => ({ ...c, criterionSource: 'BASE', isRequired: false }))
+  assert.deepEqual(unknownsOf(judgmentsOf(found, vendor, criteria), criteria).map((u) => [u.metaCode, u.items.map((i) => i.text)]), [['cert', ['A', 'B']]])
+})
+
+test('조사 횟수를 다 쓰면 이유를 알리고, 응답을 못 받으면 다시 확인하게 함', () => {
+  assert.match(digRefusedOf({ code: 'METADATA_LIMIT_REACHED', message: '' }).text, /모두 써서/)
+  assert.ok(digRefusedOf({ code: 'NETWORK', message: '' }).lost)
+})
+
+test('이미 조사 중이면 다시 확인하게 하고, 보류 중이면 재개한 뒤 요청하게 함', () => {
+  const busy = digRefusedOf({ code: 'RECOMMENDATION_IN_PROGRESS', message: '' })
+  assert.deepEqual([busy.recheck, busy.lost], [true, undefined])
+  const held = digRefusedOf({ code: 'BUYER_HOLD', message: '' })
+  assert.match(held.text, /재개한 뒤/)
+  assert.equal(held.recheck, undefined)
 })

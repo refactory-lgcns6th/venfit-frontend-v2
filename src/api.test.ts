@@ -43,8 +43,8 @@ test('명세 형식 오류는 코드와 문구를 그대로 전함', async () =>
 test('뜻이 같은 코드는 화면 문구로 바꾸고, 사유가 서버 문장에만 있는 코드는 그대로 둠', async () => {
   reply(503, '{"error":{"code":"ERP_UNAVAILABLE","message":"ERP 어댑터의 응답을 읽지 못했습니다."}}')
   await assert.rejects(api('GET', '/me'), { code: 'ERP_UNAVAILABLE', message: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' })
-  reply(422, '{"error":{"code":"VALIDATION_FAILED","message":"기한이 지났습니다."}}')
-  await assert.rejects(api('GET', '/me'), { message: '기한이 지났습니다.' })
+  reply(422, '{"error":{"code":"VALIDATION_FAILED","message":"기한이 지났습니다.","details":[{"field":"evalRunId"}]}}')
+  await assert.rejects(api('GET', '/me'), { message: '기한이 지났습니다.', details: [{ field: 'evalRunId' }] })
 })
 
 test('JSON이 아닌 오류와 연결 실패도 ApiError로 바꿈', async () => {

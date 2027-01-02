@@ -55,6 +55,8 @@ export const closedFrom = (shown: Draft) => shown.status === 'CORRECTION_WAIT' ?
 export const missingFrom = (shown: Draft, left = 3) => (next: Draft) => caughtUp(next, shown) || --left <= 0
 
 export type Result = Submission & { versionNo: number; failed?: ApiError; cancelling?: boolean }
+// 등록하거나 취소한 결과와, 그러면서 확인한 구매요청 상태와 그때의 초안 버전
+export type Outcome = { result?: Result; seen?: At }
 
 export const ENDED: Record<string, string> = { CANCELLED: '취소한 구매요청이에요.', DELETED: 'ERP에서 삭제된 구매요청이에요.' }
 

@@ -8,6 +8,7 @@ import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
 import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
+import type { Outcome } from './submit'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
 // 주소: / 새 대화 · /chat/{conversationId} 지난 대화
@@ -22,6 +23,7 @@ export function App() {
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
   const [infos, setInfos] = useState<Record<string, ConversationSummary | null>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. null이면 찾지 못함
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({}) // 구매요청마다 둠. 결과를 모르거나 기다리는 중에 다른 대화에 다녀와도 확인할 수 있게 함
   const [alerted, setAlerted] = useState(0) // 알림을 눌러 대화를 연 횟수
   const [logoutError, setLogoutError] = useState('')
   const leaving = useRef(false)
@@ -91,7 +93,7 @@ export function App() {
           error={logoutError}
         >
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} alerted={alerted} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} alerted={alerted} outcomes={outcomes} onOutcome={(id, now) => setOutcomes((all) => ({ ...all, [id]: { ...all[id], ...now } }))} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

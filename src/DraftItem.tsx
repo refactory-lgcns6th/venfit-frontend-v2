@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
-import { amount, editOf, editable, isPacked, missingOf, nameOf, packable, packOf, resultOf, rowsOf, specsOf, unsureOf, type Draft, type DraftEdit, type DraftLine, type Edit, type Pack } from './draft'
+import { editOf, editable, isPacked, missingOf, nameOf, packable, packOf, resultOf, rowsOf, unsureOf, type Draft, type DraftEdit, type DraftLine, type Edit, type Pack } from './draft'
+import { amount, specsOf } from './format'
 import { caughtUp, closedFrom, missingFrom, standingOf } from './submit'
 import { useResult } from './useResult'
 

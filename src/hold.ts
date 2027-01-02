@@ -42,24 +42,47 @@ const jobs = new Map<string, HoldJob>() // API 경로마다
 const watchers = new Set<() => void>()
 let changes = 0
 let ended = 0
+let tabs: BroadcastChannel | undefined // 보류나 재개의 결과를 다른 탭에 알림. 보는 화면이 있는 동안만 엶
 const put = (path: string, job: HoldJob) => {
   jobs.set(path, job.state === 'saving' ? job : { ...job, endedAt: Date.now() })
   changes++
-  if (job.state !== 'saving') ended++
+  if (job.state !== 'saving') {
+    ended++
+    tabs?.postMessage('')
+  }
   for (const f of watchers) f()
 }
-export const watchHolds = (f: () => void) => { watchers.add(f); return () => void watchers.delete(f) }
+export function watchHolds(f: () => void) {
+  watchers.add(f)
+  if (!tabs) {
+    tabs = new BroadcastChannel('venfit-holds')
+    tabs.onmessage = () => { // 누가 무엇을 바꿨는지는 화면이 다시 읽어서 앎
+      ended++
+      for (const f of watchers) f()
+    }
+  }
+  return () => {
+    watchers.delete(f)
+    if (watchers.size) return
+    tabs?.close()
+    tabs = undefined
+  }
+}
 export const holdChanges = () => changes
 export const holdsEnded = () => ended // 결과가 나올 때마다 늘어남. 화면을 다시 읽음
 
 export const jobOf = (action: HoldAction) => jobs.get(pathOf(action, action.type))
 const both = (s: HoldTarget) => (['HOLD', 'RESUME'] as const).map((type) => jobOf({ ...s, type }))
 // 채팅 카드에 보일 일. 부탁하기 전에 끝난 일은 그 카드의 결과가 아님. 같은 일의 새 카드(newer)가 나오면 끝나지 않은 일은 새 카드에만 보임
-export function jobFor(action: HoldAction, newer?: HoldAction) {
+export function jobFor(action: HoldAction, newer?: HoldAction): HoldJob | undefined {
   const job = jobOf(action)
   if (!job || (job.state !== 'saving' && job.state !== 'unsure' && job.endedAt! < action.at!)) return
-  return newer?.type === action.type && job.state !== 'done' ? undefined : job
+  const next = newer && (resumeOf(newer, jobFor(newer)) ?? newer) // 새 카드에서 보류했으면 그 카드에는 재개가 보임
+  return next?.type === action.type && job.state !== 'done' ? undefined : job
 }
+// 채팅 카드에서 보류한 뒤 이어서 누를 재개. 뒤늦게 확인한 보류는 그 뒤에 재개했을 수 있어 뺌
+export const resumeOf = (action: HoldAction, job?: HoldJob): HoldAction | undefined =>
+  action.type === 'HOLD' && job?.record && !job.late ? { ...action, type: 'RESUME', at: job.at } : undefined
 export const busy = (s: HoldTarget) => both(s).some((j) => j?.state === 'saving')
 // 패널에 보일 마지막 일
 export const lastJob = (s: HoldTarget) => both(s).filter((j) => !!j && !j.seen).sort((a, b) => b!.at - a!.at)[0]

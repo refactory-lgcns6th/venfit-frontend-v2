@@ -22,7 +22,10 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     return mails.findLast((d) => d.status !== 'CLOSED') ?? (v.status === 'ENDED' ? mails.at(-1) : undefined)
   }
   const draft = lastOf('RFQ_MAIL')
-  const ask = lastOf('REINQUIRY_MAIL')
+  const followUp = (kind: string) => { // 보낸 견적요청에 이어서 쓴 마지막 메일
+    const mail = lastOf(kind)
+    return mail && { draftId: mail.draftId, open: !['DONE', 'CLOSED'].includes(mail.status), unsent: !['EXECUTING', 'DONE', 'CLOSED'].includes(mail.status), ...(mail.status === 'WRITING' && { writing: true }) }
+  }
   const removable = v.status === 'DRAFT_APPROVAL_WAIT'
   return {
     vendorId: v.vendorId,
@@ -31,7 +34,9 @@ export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) =>
     draftId: draft?.draftId,
     open: removable || v.status === 'SEND_HOLD' || v.status === 'SEND_RESULT_WAIT', // 메일에 담당자가 할 일이 남음
     text: removable && draft?.status === 'WRITING' ? '초안 수정 필요' : STATUS[v.status] ?? '진행 중', // 메일을 거절해도 업체 상태는 그대로임
-    ask: ask && { draftId: ask.draftId, open: !['DONE', 'CLOSED'].includes(ask.status), unsent: !['EXECUTING', 'DONE', 'CLOSED'].includes(ask.status) }, // 마지막 재문의 메일
+    ask: followUp('REINQUIRY_MAIL'),
+    nego: followUp('NEGOTIATION_MAIL'),
+    negotiating: v.status === 'NEGOTIATING',
     rfqVendorId: v.rfqVendorId,
     needsReply: !!v.needsBuyerReply,
     unsure: v.status === 'REPLY_CHECK_WAIT', // 회신을 조회하지 못했거나 온 회신을 아직 확인하는 중
@@ -92,13 +97,45 @@ const ASK_REFUSED: Record<string, string> = {
 }
 export const askRefusedOf = (e: Refused) => refusal(ASK_REFUSED, e)
 
-export type Ask = { rfqVendorId: string; before?: string; seen?: true } // before는 요청할 때 이미 보낸 재문의 메일. 초안을 쓴 뒤의 상태를 읽었으면 seen
-export type Note = { text: string; error?: true; again?: true }
-// 업체의 재문의 초안을 요청한 뒤의 안내. 보내지 못한 메일은 같은 초안을 고쳐 써서 번호가 그대로임. made는 초안을 다 쓴 요청이고 now는 조회한 마지막 메일
-export function askNoteOf({ running, stuck, made, held }: { running: boolean; stuck?: Stuck; made?: Ask; held: boolean }, now?: { draftId: string; unsent: boolean }): Note | undefined {
-  if (stuck && !(held && stuck.paused)) return { text: stuck.text, error: true, again: stuck.recheck }
-  if (running) return { text: held ? '보류 중이에요. 재개하면 재문의 메일 초안을 써요.' : '재문의 메일 초안을 쓰고 있어요.', again: stuck?.recheck }
-  if (!made) return
-  if (!now || (now.draftId === made.before && !now.unsent)) return { text: '만든 재문의 초안이 아직 나오지 않았어요.', again: true }
-  return now.unsent ? { text: '재문의 메일 초안을 만들었어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.' } : undefined
+// U-078
+const NEGO_REFUSED: Record<string, string> = {
+  TARGET_NOT_APPROVED: '협상 목표가 바뀌었거나 협상이 끝나서 초안을 만들지 않았어요. 지금 협상 목표를 확인해 주세요.',
+  SEND_LIMIT_REACHED: '이 업체에 협상 메일을 보낼 수 있는 횟수를 모두 썼어요.',
+  ALREADY_SENT: '이 업체에 보낸 협상 메일의 발송 결과를 확인하고 있어요. 확인된 뒤에 다시 만들어 주세요.',
+  ALREADY_SELECTED: '이미 업체를 선정한 품목이라 협상 메일을 만들 수 없어요.',
+  LINE_CLOSED: '끝난 업무라 협상 메일을 만들 수 없어요.',
 }
+export const negoRefusedOf = (e: Refused) => refusal(NEGO_REFUSED, e)
+
+export type FollowUp = '재문의' | '협상'
+export type Ask = { rfqVendorId: string; before?: string; seen?: true; out?: true; target?: string } // target은 협상 메일을 요청한 목표의 판. before는 요청할 때 이미 보낸 같은 종류의 메일. 초안을 쓴 뒤의 상태를 읽었으면 seen, 그 초안이 나온 것을 봤으면 out
+export type Note = { text: string; error?: true; again?: true }
+type Last = { draftId: string; unsent: boolean; writing?: boolean } // 거절한 초안도 writing임
+const isNew = (made: Ask, now?: Last) => !!now && !now.writing && (now.draftId !== made.before || now.unsent)
+export const seenIn = (rfq: Rfq | null, key: 'ask' | 'nego', made: Ask): Ask => ({ ...made, seen: true, ...(made.out || isNew(made, underway(rfq).find((v) => v.rfqVendorId === made.rfqVendorId)?.[key])) && { out: true } })
+// 업체의 재문의나 협상 메일 초안을 요청한 뒤의 안내. 보내지 못한 메일은 같은 초안을 고쳐 써서 번호가 그대로임. made는 초안을 다 쓴 요청이고 now는 조회한 마지막 메일
+export function askNoteOf({ running, stuck, made, held, unread }: { running: boolean; stuck?: Stuck; made?: Ask; held: boolean; unread?: boolean /* 업체의 상태를 읽지 못함 */ }, now?: Last, what: FollowUp = '재문의'): Note | undefined {
+  if (stuck && !(held && stuck.paused)) return { text: stuck.text, error: true, again: stuck.recheck }
+  if (running) return { text: held ? `보류 중이에요. 재개하면 ${what} 메일 초안을 써요.` : `${what} 메일 초안을 쓰고 있어요.`, again: stuck?.recheck }
+  if (!made) return
+  if (!isNew(made, now)) return made.out ? undefined : { text: unread ? `${what} 메일 초안을 만들었는데 불러오지 못했어요.` : `만든 ${what} 초안이 아직 나오지 않았어요.`, again: true } // 나왔다가 거절했거나 닫힌 초안은 기다리지 않음
+  return now!.unsent ? { text: `${what} 메일 초안을 만들었어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.` } : undefined
+}
+
+// 재문의나 협상 메일 초안을 쓰는 작업 하나. of는 안내할 업체, writing은 지금 쓰는 업체
+export function jobOf({ task, stuck, made, held, unread }: { task?: { about: Ask }; stuck?: Stuck & { about: Ask }; made?: Ask; held: boolean; unread?: boolean }, vendors: ReturnType<typeof underway>, what: FollowUp) {
+  const writing = task?.about ?? (made?.seen ? undefined : made) // 결과를 읽을 때까지 쓰는 중으로 봄
+  const about = writing ?? stuck?.about ?? made
+  const v = vendors.find((v) => v.rfqVendorId === about?.rfqVendorId && (what === '재문의' || v.negotiating)) // 끝난 협상의 일은 알리지 않음
+  return { what, writing: writing?.rfqVendorId, of: v?.rfqVendorId, target: stuck?.refused ? undefined : about?.target, name: v?.name, note: v && askNoteOf({ running: !!writing, stuck, made, held, unread }, what === '재문의' ? v.ask : v.nego, what) }
+}
+
+// 승인한 협상 목표가 아니라서 보내지 못하고 닫힌 협상 메일. over는 그 협상이 끝난 것을 봄
+export type Dropped = { draftId: string; text: string; over?: true }
+// 업체마다 알릴 까닭. 협상을 다시 시작했으면 지우고, 그 메일의 카드가 남아 있으면 카드에서 알림
+export const droppedOf = (drops: Map<string, Dropped>, vendors: Pick<ReturnType<typeof underway>[number], 'rfqVendorId' | 'name' | 'negotiating' | 'nego'>[]) => vendors.flatMap((v) => {
+  const d = drops.get(v.rfqVendorId)
+  if (d?.over && v.negotiating) drops.delete(v.rfqVendorId)
+  else if (d && !v.negotiating) d.over = true
+  return d && drops.has(v.rfqVendorId) && v.nego?.draftId !== d.draftId ? [{ rfqVendorId: v.rfqVendorId, name: v.name, text: d.text }] : []
+})

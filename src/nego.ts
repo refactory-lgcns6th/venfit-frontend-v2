@@ -74,8 +74,16 @@ export function changesOf(t: Target, e: Typed) {
   }
 }
 
-export type Vendor = { rfqVendorId: string; name: string; negotiating: boolean }
-export const vendorsOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).map((v): Vendor => ({ rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', negotiating: v.status === 'NEGOTIATING' }))
+export type Vendor = { rfqVendorId: string; name: string; negotiating: boolean; mail?: string /* 마지막 협상 메일의 상태 */ }
+export const vendorsOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).map((v): Vendor => ({ rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', negotiating: v.status === 'NEGOTIATING', mail: v.drafts.findLast((d) => d.kind === 'NEGOTIATION_MAIL' && d.status !== 'SUPERSEDED')?.status }))
+
+// 승인한 목표로 쓴 협상 메일(U-078). 목표를 고치면 보내지 않은 초안은 서버가 닫음
+export function mailOf(status?: string): { text?: string; make?: string } {
+  if (!status || status === 'CLOSED') return { make: '협상 메일 초안 만들기' }
+  if (status === 'WRITING') return { text: '거절했거나 다 쓰지 못한 협상 메일 초안이 있어요. 대화에서 확인하거나 새로 만들 수 있어요.', make: '협상 메일 초안 다시 만들기' }
+  if (status === 'DONE') return { text: '협상 메일을 보냈어요.', make: '협상 메일 한 번 더 쓰기' }
+  return { text: status === 'EXECUTING' ? '협상 메일의 발송 결과를 확인하고 있어요.' : '협상 메일 초안이 있어요. 대화에서 확인하고 승인해야 나가요.' }
+}
 
 // 업체 상태(U-022)를 다시 읽는 중이거나 읽지 못하면 협상 중인지 모름
 export type Sync = 'reading' | 'failed' | 'done'

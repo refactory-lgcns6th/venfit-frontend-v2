@@ -73,6 +73,9 @@ export const draftsOf = (work: Work, vendorId: number) => {
   })
 }
 
+// 업무 기록(U-023)에 남는 승인과 발송
+export const sendsOf = (n: number) => [...mails].filter(([, m]) => m.n === n).flatMap(([draftId, m]) => m.sends.map((s) => ({ ...s, draftId, versionNo: Number(s.targetId.match(/-v(\d+)$/)![1]) })))
+
 type Tools = { json: (code: number, body: unknown) => void; fail: (code: string, message: string, details?: unknown[]) => void; workOf: (n: number) => Work }
 
 // 이 파일이 답할 요청이면 true. 로그인과 역할, CSRF는 부르는 쪽에서 확인함

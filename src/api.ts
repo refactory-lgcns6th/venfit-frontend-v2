@@ -53,11 +53,11 @@ async function request(method: Method, path: string, accept: string, { body, ide
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
-  const res = await fetch(`/api/v1${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
+  const res = await fetch(`/api/v1${path}`, { method, headers, signal, redirect: accept === '*/*' ? 'manual' : 'follow', body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
     signal?.throwIfAborted()
     throw new ApiError('NETWORK', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.')
   })
-  if (res.ok) return res
+  if (res.ok || res.type === 'opaqueredirect') return res
   // 게이트웨이 오류처럼 명세 형식이 아닌 응답도 있음
   const error = (await res.json().catch(() => null))?.error
   throw new ApiError(error?.code ?? 'UNKNOWN', TEXT[error?.code] ?? error?.message ?? '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.', error?.details)
@@ -92,6 +92,17 @@ export async function* sendMessage(conversationId: string, clientMessageId: stri
   const res = await request('POST', path, 'text/event-stream', { body: { clientMessageId, text }, idempotencyKey: clientMessageId, signal })
   onAccepted()
   if (res.body) yield* readEvents(res.body)
+}
+
+// 파일 주소를 바로 열면 오류 내용이 새 탭에 그대로 나오므로, 받을 수 있는지 먼저 확인한 뒤 브라우저가 받게 함.
+// 저장소 주소로 넘어가는 응답은 CSP에 막혀 fetch로 따라갈 수 없음
+export async function download(path: string) {
+  const res = await request('GET', path, '*/*', {})
+  void res.body?.cancel()
+  // 저장소에서 실패해도 보던 화면이 바뀌지 않게 새 탭에서 받음. 누른 지 오래됐거나 잇달아 누르면 브라우저가 막음
+  const tab = window.open(`/api/v1${path}`)
+  if (!tab) throw new ApiError('BLOCKED', '브라우저가 새 탭을 막아 파일을 받지 못했어요. 내려받기를 한 번 더 눌러 주세요.')
+  tab.opener = null
 }
 
 export const loginUrl = (returnTo: string) => `/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`

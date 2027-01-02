@@ -207,6 +207,7 @@ button.todo-row:hover { background: var(--bg); }
 
 /* 입력 칸 */
 .card-form { display: flex; flex-wrap: wrap; gap: 10px 8px; padding: 14px 18px 16px; border-top: 1px solid var(--line-soft); }
+.card .card-form .btn { align-self: flex-end; height: 38px; margin: 0; }
 .card .card-form .note { width: 100%; padding: 0; font-size: 13px; color: var(--muted); }
 .field { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -244,6 +245,27 @@ tr > :last-child { padding-right: 18px; }
 .vname span, td .sub { display: block; font-size: 12.5px; color: var(--muted); }
 .vname .rank { color: var(--accent); font-weight: 600; }
 tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-space: normal; }
+
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 견적 비교: 금액 막대 */
+.cards { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.lanes { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 0; }
+.lane { display: grid; grid-template-columns: 96px 1fr; align-items: center; }
+.lane-name { overflow: hidden; font-size: 13.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.lane-track { position: relative; height: 22px; }
+.lane-bar { position: absolute; left: 0; top: 8px; height: 6px; border-radius: 6px; background: var(--soft-2); transform-origin: left; animation: grow 700ms var(--ease) backwards; }
+.lane-bar.best { background: var(--accent); }
+.lane-end { position: absolute; top: 1px; margin-left: 8px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 패널을 열어 카드가 좁아지면 금액을 이름 옆으로 올리고 막대를 아래에 둠 */
+.lanes { container-type: inline-size; }
+@container (max-width: 560px) {
+  .lane { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .lane-track { display: contents; }
+  .lane-end { position: static; margin: 0; }
+  .lane-bar { position: static; order: 1; grid-column: 1 / -1; }
+}
+@keyframes grow { from { transform: scaleX(0); } }
 
 /* 체크 */
 .chk { appearance: none; display: inline-grid; place-content: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--line-strong); border-radius: 5px; background: var(--canvas); vertical-align: middle; cursor: pointer; transition: background-color 120ms, border-color 120ms; }

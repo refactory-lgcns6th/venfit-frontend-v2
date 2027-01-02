@@ -108,6 +108,30 @@ createServer(async (req, res) => {
     return json(200, { data: page, meta: { nextCursor: from + 20 < found.length ? page.at(-1)!.notificationId : null, partial: alertMode === 'partial' } })
   }
 
+  // MOCK_TODO=empty면 할 일 없음, partial이면 일부 실패, fail이면 조회 실패
+  const todo = process.env.MOCK_TODO
+  if (url.pathname === '/api/v1/briefing') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+    const task = (type: string, i: number, days?: number, vendorName?: string, onHold = false) => ({ type, purchaseRequestId: `pr-${i}`, purchaseRequestLineId: `line-${i}`, vendorName, dueAt: days === undefined ? undefined : new Date(Date.now() + days * 86400_000).toISOString(), nextAction: null, onHold })
+    const groups = todo === 'empty' ? { OVERDUE: [], DUE_TODAY: [], UPCOMING: [], NO_DUE: [] } : {
+      OVERDUE: [task('DEADLINE', 3, -1, '한빛정밀')],
+      DUE_TODAY: [task('VENDOR_QUESTION', 2, 0.001, '대성기공')],
+      UPCOMING: [task('APPROVAL_PENDING', 4, 2, '새론테크')],
+      NO_DUE: [task('REPLY_ARRIVED', 0, undefined, '미래하이텍'), task('RECOMMENDATION_DONE', 7, undefined, undefined, true), task('VENDOR_SELECTION_PENDING', 9), task('NEW_PR', 99)],
+    }
+    return json(200, { data: { groups, asOf: new Date().toISOString() }, meta: { partial: todo === 'partial', failedSources: todo === 'partial' ? ['REPLY_ARRIVED'] : [] } })
+  }
+  if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    await wait(300)
+    if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
+    const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
+    return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
+  }
+
   const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)$/)
   if (pr && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')

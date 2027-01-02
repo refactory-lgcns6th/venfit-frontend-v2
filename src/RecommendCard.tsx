@@ -314,7 +314,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     nego.drop()
   }
   const overId = (nego.task?.about ?? mailed ?? nego.stuck?.about)?.rfqVendorId
-  useEffect(() => { if (overId && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) leaveNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
+  useEffect(() => { if (overId && rfq && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) leaveNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
   const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체

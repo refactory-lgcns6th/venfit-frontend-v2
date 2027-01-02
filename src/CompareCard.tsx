@@ -113,9 +113,10 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
     return () => stop.abort()
   }, [found])
 
-  // 누른 버튼이 사라지거나 잠길 때 카드로 초점을 옮김. 그사이 입력창을 쓰고 있으면 그대로 둠
+  // 누른 버튼이 사라지거나 잠길 때 카드로 초점을 옮김. 그사이 입력창이나 위의 추천 카드를 쓰고 있으면 그대로 둠
   const hold = (why?: string) => {
-    if (!box.current!.closest('.cards')!.contains(document.activeElement)) return
+    const now = document.activeElement!
+    if (!box.current!.closest('.cards')!.contains(now) || box.current!.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_PRECEDING) return
     onStay()
     box.current!.focus({ preventScroll: true })
     if (why) box.current!.scrollIntoView({ block: 'start' }) // 아래 카드에서 눌렀어도 까닭이 보이게 함
@@ -201,7 +202,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
     {found && (
-      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code) => {
+      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code) => {
         if (FROZEN[code]) {
           hold()
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음

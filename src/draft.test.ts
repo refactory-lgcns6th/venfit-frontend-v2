@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, relink, saveLine, specsOf, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, relink, saveLine, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -28,12 +28,6 @@ test('고른 뒤 보류와 미등록을 등록 수량과 구분함', () => {
   const reasons = ['CONVERSION_UNKNOWN', 'UNIT_UNKNOWN', 'PRECISION_UNKNOWN', 'INEXACT_CONVERSION'].map((holdReason) => resultOf({ lineStatus: 'QTY_HOLD', holdReason }))
   assert.equal(new Set(reasons).size, 4)
   assert.equal(resultOf({ lineStatus: 'QTY_HOLD', holdReason: '모르는 이유' }), reasons[0])
-})
-
-test('규격은 명세의 모양이면 읽기 쉽게, 아니면 받은 그대로 보여 줌', () => {
-  assert.equal(specsOf({ category: ['베어링'], specList: [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }, { specName: '재질', categorical: 'SUS304' }, { specName: '두께', unit: 'mm', minValue: 0 }, { specName: '폭', unit: 'mm', value: null }] }), '내경 20mm · 온도 -20℃ 이상 120℃ 이하 · 재질 SUS304 · 두께 0mm 이상 · 폭 값 없음')
-  assert.equal(specsOf([{ name: '규격', value: 'M8' }]), '[{"name":"규격","value":"M8"}]')
-  for (const empty of [null, undefined, '', [], {}, { category: [], specList: [] }]) assert.equal(specsOf(empty), '')
 })
 
 test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르면 두 수량을 모두 보여 줌', () => {

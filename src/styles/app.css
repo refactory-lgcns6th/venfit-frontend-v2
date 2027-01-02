@@ -281,16 +281,7 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .v.risk { color: var(--risk); } .v.risk::before { background: var(--risk-dot); }
 .v.unk { color: var(--ink-2); } .v.unk::before { width: 7px; height: 7px; border: 1.5px dashed var(--muted); }
 
-p + .card, .card + .card { margin-top: 14px; }
-.card-foot:empty { display: none; }
-.card .note { margin: 0; font-size: 13px; color: var(--muted); }
-.kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
-.kv div { display: contents; }
-.kv dt { color: var(--muted); }
-.kv dd { margin: 0; overflow-wrap: anywhere; }
-.kv dd .v { margin-left: 8px; }
-.kv dd .v:first-child { margin-left: 0; }
-.kv dd small { display: block; font-size: 12.5px; color: var(--muted); }
+p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 
 /* 구매요청 초안과 품목 고르기 */
 .items, .picks { margin: 0; padding: 0; list-style: none; }
@@ -299,13 +290,18 @@ p + .card, .card + .card { margin-top: 14px; }
 .item, .act { display: flex; flex-direction: column; }
 .item { gap: 10px; align-items: flex-start; font-size: 14px; }
 .item:focus, .act:focus { outline: none; }
+.card :is(.card-body, .item, .act) .note { margin: 0; font-size: 13px; color: var(--muted); }
 .item > .kv, .item form { width: 100%; }
+.item .kv div { display: contents; }
+.item .kv .v { margin-left: 8px; }
+.item .kv .v:first-child { margin-left: 0; }
 .card .item > .btn, .card .item form .btn { margin: 0; }
 .item form { display: flex; flex-wrap: wrap; gap: 10px 8px; }
 .item form .note { width: 100%; }
 .field input[aria-invalid='true'] { border-color: var(--risk); }
 .act .card-note { display: flex; flex-direction: column; gap: 4px; }
 .act .card-note:empty { padding: 0; border: 0; }
+.act .card-foot:empty { display: none; }
 .act .card-note b { font-size: 14px; color: var(--ink); }
 .picks li { border-top: 1px solid var(--line-soft); }
 .picks button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 18px; border: 0; background: none; color: var(--ink); font-size: 14px; text-align: left; transition: background-color 120ms; }
@@ -358,6 +354,10 @@ p + .card, .card + .card { margin-top: 14px; }
 .ev cite { font-size: 12.5px; font-style: normal; color: var(--muted); }
 .ev cite .link { font-size: inherit; white-space: normal; }
 .panel-body .quote { margin: 0 0 6px; padding: 8px 12px; border-left: 2px solid var(--line-strong); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--bg); font-size: 13.5px; color: var(--ink-2); }
+.kv { display: grid; grid-template-columns: 104px 1fr; gap: 8px 16px; margin: 0; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv dd small { display: block; font-size: 12.5px; color: var(--muted); }
 
 /* 마스코트. 모드마다 색이 다름 */
 :root { --m-idle: url(../assets/mascot/default-idle.svg); --m-working: url(../assets/mascot/default-working.svg); --m-error: url(../assets/mascot/default-error.svg); --m-completed: url(../assets/mascot/default-completed.svg); }

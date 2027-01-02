@@ -142,15 +142,16 @@ export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => 
 export function noticeOf(m: Mail) {
   const unsent = !['EXECUTING', 'DONE', 'CLOSED', 'SUPERSEDED'].includes(m.status)
   const needsAck = unsent && m.isFallbackModel && !m.fallbackAckAt
+  const hold = m.kind === 'NOTICE_MAIL' ? null : m.holdReason // 보류한 채 삭제돼도 통지 메일은 보낼 수 있음
   return {
     status: STATUS[m.status] ?? '확인 안 됨',
     unsent,
     waiting: m.status === 'EXECUTING',
     needsAck,
-    hold: m.holdReason,
+    hold,
     rejected: m.status === 'WRITING' && m.approvals.some((a) => a.decision === 'REJECTED' && a.approvedPayloadHash === m.payloadHash),
     rejectable: ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
-    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !m.holdReason && !needsAck && !(m.priceCutRequested && !m.legalReview),
+    sendable: m.status === 'APPROVAL_WAIT' && !!m.to.length && ['MATCHED', 'NOT_APPLICABLE'].includes(m.recipientCheck ?? '') && !hold && !needsAck && !(m.priceCutRequested && !m.legalReview),
     empty: !m.payloadHash,
     editable: !!m.payloadHash && ['WRITING', 'APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT'].includes(m.status),
     // 보낸 뒤에는 ERP 주소가 바뀌어도 할 일이 없음

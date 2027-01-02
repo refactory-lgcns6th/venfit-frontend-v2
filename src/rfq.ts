@@ -1,4 +1,5 @@
 import type { ApiError } from './api'
+import { STATUS as MAIL_STATUS } from './mail.ts'
 import { receivedOf } from './reply.ts'
 import type { Stuck } from './useTask'
 
@@ -127,6 +128,34 @@ export function earliestDay(deadlines: (string | undefined)[], now = new Date())
   const last = Math.max(now.getTime(), ...deadlines.map((d) => d ? Date.parse(d) : 0))
   const day = dateOf(new Date(last))
   return Date.parse(endOf(day)) > last ? day : dateOf(new Date(last + 86400_000))
+}
+
+// U-125. 견적요청을 보낸 업체와 그 업체의 통지 메일. 쓰다 멈췄거나 거절한 초안은 다시 만들 수 있음
+export const noticesOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const draft = v.drafts.findLast((d) => d.kind === 'NOTICE_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED')
+  return {
+    rfqVendorId: v.rfqVendorId,
+    name: v.vendorName ?? '업체명 없음',
+    draftId: draft?.draftId,
+    pickable: !draft || draft.status === 'WRITING',
+    open: !!draft && draft.status !== 'DONE', // 메일에 담당자가 할 일이 남음
+    unsent: !!draft && !['WRITING', 'EXECUTING', 'DONE'].includes(draft.status),
+    text: !draft ? '초안 없음' : draft.status === 'WRITING' ? '초안 미완성' : MAIL_STATUS[draft.status] ?? '확인 안 됨',
+  }
+})
+const NOTICE_REFUSED: Record<string, string> = {
+  VENDOR_NOT_ELIGIBLE: '고른 업체 중에 견적요청을 보내지 않은 곳이 있어 초안을 만들지 않았어요.',
+  ALREADY_SENT: '고른 업체 중에 통지 메일의 발송 결과를 확인하고 있는 곳이 있어 초안을 만들지 않았어요.',
+}
+export const noticeRefusedOf = (e: Refused) => refusal(NOTICE_REFUSED, e)
+export type Noticed = { ids: string[]; seen?: true; out?: true } // 초안을 만든 업체. 그 뒤의 상태를 읽어 봤으면 seen, 그 초안이 모두 나온 것을 봤으면 out
+export const noticeSeen = (made: Noticed, now: ReturnType<typeof noticesOf>): Noticed => ({ ...made, seen: true, ...made.ids.every((id) => now.some((v) => v.rfqVendorId === id && !v.pickable)) && { out: true } })
+export const noticeWriting = (made?: Noticed) => made && !made.seen ? made.ids : [] // 처음 읽을 때까지만 쓰는 중으로 봄. 한 곳이 늦게 나와도 다른 업체의 메일을 가리지 않게 함
+// 초안을 만든 뒤의 안내. 보냈거나 거절한 업체는 세지 않음
+export function noticeNoteOf({ ids, out }: Noticed, now: ReturnType<typeof noticesOf>, unread: boolean): Note | undefined {
+  if (!out) return { text: unread ? '통지 메일 초안을 만들었는데 불러오지 못했어요.' : '만든 통지 메일 초안이 아직 나오지 않았어요.', again: true }
+  const left = now.filter((v) => v.unsent && ids.includes(v.rfqVendorId)).length
+  return left ? { text: `${left}곳의 통지 메일 초안을 만들었어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.` } : undefined
 }
 
 export type FollowUp = '재문의' | '협상'

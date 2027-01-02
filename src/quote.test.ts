@@ -66,10 +66,13 @@ test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 �
   assert.ok(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { leadTimeBasis: { status: 'BUYER_CONFIRMED' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes.includes('납기 일수: 확인 안 됨'))
 })
 
-test('정해진 PDF를 읽는 중인 견적만 다시 확인함', () => {
+test('읽는 중인 견적만 다시 확인함', () => {
   assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isRead({ status })), [true, false, false])
-  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isReading({ status, sourceDocId: 'a' })), [false, true, false])
-  assert.equal(isReading({ status: 'REVIEWING', sourceDocId: null }), false)
+  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isReading({ ...quote, status })), [false, true, false])
+  const reading = { ...quote, status: 'REVIEWING', sourceDocId: null } // 본문으로만 온 견적
+  assert.equal(isReading(reading), true)
+  assert.equal(isReading({ ...reading, sourceSelectionRequired: true }), false)
+  assert.equal(isReading({ ...reading, convertStatus: 'BLOCKED' }), false)
 })
 
 test('읽지 못한 견적은 첨부가 있는지에 따라 볼 곳을 알림', () => {

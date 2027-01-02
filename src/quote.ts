@@ -75,8 +75,8 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
 }
 
 export const isRead = ({ status }: Pick<Quote, 'status'>) => !['REVIEWING', 'EXTRACT_FAILED'].includes(status)
-// 정해진 PDF를 읽는 중이라 곧 바뀔 견적. 고르기를 기다리거나 PDF가 없는 견적은 아님
-export const isReading = (q: Pick<Quote, 'status' | 'sourceDocId'>) => q.status === 'REVIEWING' && !!q.sourceDocId
+// 읽는 중이라 곧 바뀔 견적. 본문으로만 온 견적도 읽음. PDF 고르기를 기다리거나 첨부가 막힌 견적은 아님
+export const isReading = (q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired'>) => q.status === 'REVIEWING' && !q.sourceSelectionRequired && q.convertStatus !== 'BLOCKED'
 
 export type Row = { label: string; value: string; notes: string[] }
 

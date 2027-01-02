@@ -16,7 +16,7 @@ const LOST = '답이 저장됐는지 확인하지 못했어요. 한 번 더 눌�
 type Props = {
   conversationId: string
   asked: ScopeConsent
-  answered?: Answered // 다시 불러와 카드가 새로 그려져도 남게 Chat에 둠
+  answered?: Answered // 다시 불러와 카드가 새로 그려져도 남게 App에 둠
   onAnswered: (answered: Answered) => void
   stale: boolean // 새 질문이 아래에 나옴
   locked: boolean // 답변을 받는 중이거나 저장하는 중

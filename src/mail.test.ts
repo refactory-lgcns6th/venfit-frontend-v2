@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, failedWith, isSaved, keyFor, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
+import { checkedOf, editOf, failedWith, isSaved, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
@@ -95,10 +95,4 @@ test('거절한 판만 거절했다고 하고, 고치면 다시 승인할 수 �
   assert.equal(noticeOf(mail({ status: 'WRITING', approvals, payloadHash: 'h2' })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'APPROVAL_WAIT', approvals })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'EXECUTING' })).rejectable, false)
-})
-
-test('같은 판은 같은 키로, 고친 판은 새 키로 승인함', () => {
-  const keys = new Map<string, string>()
-  assert.equal(keyFor(keys, 'd1 1 h1'), keyFor(keys, 'd1 1 h1'))
-  assert.notEqual(keyFor(keys, 'd1 1 h1'), keyFor(keys, 'd1 2 h2'))
 })

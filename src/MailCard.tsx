@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { Card } from './Card'
-import { checkedOf, editOf, failedWith, isEnded, isSaved, keyFor, noticeOf, notSent, refusedOf, renewable, sentOf, unsure, type Edit, type Mail, type Send } from './mail'
+import { checkedOf, editOf, failedWith, isEnded, isSaved, noticeOf, notSent, refusedOf, renewable, sentOf, type Edit, type Mail, type Send } from './mail'
 import { Panel } from './Panel'
+import { keyFor, unsure } from './select'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
 

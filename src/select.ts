@@ -65,5 +65,5 @@ const REFUSED: Record<string, string> = {
   ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 선정하지 않았어요.',
   FALLBACK_ACK_REQUIRED: '대체 모델이 쓴 추천 이유를 먼저 확인해 주세요.',
 }
-export const unselectedOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
-  ? '선정됐는지 확인하지 못했어요. 같은 업체와 이유로 다시 누르면 두 번 보내지 않고 결과를 확인해요.' : REFUSED[e.code] ?? e.message
+export const unselectedOf = (e: Pick<ApiError, 'code' | 'message'>, selecting = true) => unsure(e)
+  ? !selecting ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : '선정됐는지 확인하지 못했어요. 같은 업체와 이유로 다시 누르면 두 번 보내지 않고 결과를 확인해요.' : REFUSED[e.code] ?? e.message

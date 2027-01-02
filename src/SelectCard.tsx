@@ -68,7 +68,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     setTries((n) => n + 1)
   }
 
-  const run = async (what: string, work: () => Promise<void>) => {
+  const run = async (what: string, work: () => Promise<void>, selecting = true) => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
     setDoing(what)
@@ -79,7 +79,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
       if (!box.current || onRefused((e as ApiError).code)) return
-      setError(unselectedOf(e as ApiError))
+      setError(unselectedOf(e as ApiError, selecting))
       again()
     } finally {
       setDoing(undefined)
@@ -91,7 +91,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
   const acknowledge = () => run('저장하고 있어요.', async () => {
     const { fallbackAckAt } = await api<{ fallbackAckAt: string }>('POST', `/comparisons/${encodeURIComponent(review.quoteComparisonId)}/fallback-review/acknowledge`, { body: {} })
     onReview({ ...review, fallbackAckAt })
-  })
+  }, false)
 
   const select = () => {
     if (Date.now() - openedAt.current < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
@@ -152,7 +152,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
           {found && !blocked && (needsAck
             ? <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void acknowledge()}>추천 이유를 확인했어요</button>
             : !held && rankedOf(review.rows).map(({ rfqVendorId, name }, i) => (
-              <button key={rfqVendorId} type="button" className={`btn ${i ? 'btn-sec' : 'btn-pri'}`} disabled={locked} onClick={() => { setPicked({ rfqVendorId, name }); openedAt.current = Date.now(); sure.current!.showModal() }}>{name} 선정하기</button>
+              <button key={rfqVendorId} type="button" className={`btn ${i ? 'btn-sec' : 'btn-pri'}`} disabled={locked} onClick={() => { if (picked?.rfqVendorId !== rfqVendorId) setReason(''); setPicked({ rfqVendorId, name }); openedAt.current = Date.now(); sure.current!.showModal() }}>{name} 선정하기</button>
             )))}
         </div>
       )}

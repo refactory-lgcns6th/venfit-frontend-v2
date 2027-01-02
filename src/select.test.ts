@@ -27,6 +27,7 @@ test('접수를 확인하지 못한 것과 선정 결과를 모르는 것을 완
   assert.equal(recoveredOf({ targets: [] }), selectedOf('CLOSED'))
   assert.doesNotMatch(recoveredOf(undefined), /승인/)
   assert.match(unselectedOf({ code: 'NETWORK', message: 'x' }), /두 번 보내지 않고/)
+  assert.doesNotMatch(unselectedOf({ code: 'NETWORK', message: 'x' }, false), /선정/) // 추천 이유만 확인한 것
   assert.equal(unselectedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '서버' }), '서버')
 })
 

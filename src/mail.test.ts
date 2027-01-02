@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, failedWith, isSaved, noticeOf, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
+import { checkedOf, editOf, failedWith, isBehind, isSaved, noticeOf, outdated, refusedOf, renewable, sentOf, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
@@ -76,8 +76,8 @@ test('지금 키로 보낸 메일이 나가지 않았을 때만 다음 승인을
   assert.deepEqual([sent('00000000000040008000000000000002', 'FAILED'), sent(key, 'UNKNOWN'), failedWith({ requestKey: key, status: 'FAILED' })], [false, false, false])
 })
 
-test('보냈는지 모르거나 장애이거나 요청 키가 충돌하면 다음 승인도 같은 키로 보냄', () => {
-  assert.deepEqual(['NETWORK', 'UNKNOWN', 'IDEMPOTENCY_CONFLICT', 'MAIL_UNAVAILABLE', 'POLICY_UNAVAILABLE', 'ERP_UNAVAILABLE', 'ERP_NOT_READY', 'VERSION_MISMATCH'].map((code) => renewable({ code })), [false, false, false, false, false, false, true, true])
+test('보냈는지 모르거나 장애이거나 요청 키가 충돌하거나 접수 기록을 보기 전에 막히면 다음 승인도 같은 키로 보냄', () => {
+  assert.deepEqual(['NETWORK', 'UNKNOWN', 'IDEMPOTENCY_CONFLICT', 'MAIL_UNAVAILABLE', 'POLICY_UNAVAILABLE', 'ERP_UNAVAILABLE', 'NETWORK_NOT_ALLOWED', 'FORBIDDEN', 'ERP_NOT_READY', 'VERSION_MISMATCH'].map((code) => renewable({ code })), [false, false, false, false, false, false, false, false, true, true])
 })
 
 test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않음', () => {
@@ -89,10 +89,29 @@ test('확인해도 모르면 보냈다거나 보내지 못했다고 하지 않�
 })
 
 test('거절한 판만 거절했다고 하고, 고치면 다시 승인할 수 있음', () => {
-  const approvals = [{ decision: 'REJECTED', approvedPayloadHash: 'h1' }]
+  const approvals = [{ approvalId: 'a1', decision: 'REJECTED', approvedPayloadHash: 'h1' }]
   assert.equal(noticeOf(mail({ status: 'WRITING', approvals })).rejected, true)
   assert.equal(noticeOf(mail({ status: 'WRITING', approvals })).rejectable, false)
   assert.equal(noticeOf(mail({ status: 'WRITING', approvals, payloadHash: 'h2' })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'APPROVAL_WAIT', approvals })).rejected, false)
   assert.equal(noticeOf(mail({ status: 'EXECUTING' })).rejectable, false)
+})
+
+test('방금 저장하거나 보낸 것보다 늦은 조회를 알아봄', () => {
+  const [a, b] = ['a', 'b'].map((approvalId) => ({ approvalId, decision: 'APPROVED', approvedPayloadHash: 'h1' }))
+  const late = (got: Partial<Mail>, known: Partial<Mail>) => isBehind(mail(got), mail(known))
+  assert.equal(late({}, {}), false)
+  assert.deepEqual([late({ versionNo: 1 }, { versionNo: 2 }), late({ versionNo: 3 }, { versionNo: 2, approvals: [a], fallbackAckAt: 't' })], [true, false])
+  assert.deepEqual([late({}, { fallbackAckAt: 't' }), late({ fallbackAckAt: 't' }, { fallbackAckAt: 't' })], [true, false])
+  assert.deepEqual([late({}, { status: 'DONE', approvals: [a] }), late({ status: 'DONE', approvals: [a] }, { status: 'DONE', approvals: [a] })], [true, false])
+  assert.equal(late({ status: 'EXECUTING', approvals: [a] }, { status: 'DONE', approvals: [a] }), true)
+  assert.equal(late({ status: 'EXECUTING', approvals: [b, a] }, { approvals: [a] }), false) // 다른 곳에서 다시 승인함
+  assert.equal(late({ approvals: [a] }, { status: 'EXECUTING', approvals: [a] }), false) // 그사이 나가지 않은 것이 확인됨
+})
+
+test('메일의 상태가 바뀌면 앞서 알린 발송 결과는 옛 말임', () => {
+  const old = (result: string, status: string) => outdated(mail({ status }), sentOf(result))
+  assert.deepEqual([old('UNKNOWN', 'EXECUTING'), old('UNKNOWN', 'DONE'), old('UNKNOWN', 'APPROVAL_WAIT')], [false, true, true])
+  assert.deepEqual([old('FAILED', 'APPROVAL_WAIT'), old('FAILED', 'DONE'), old('SUCCEEDED', 'DONE')], [false, true, false])
+  assert.equal(outdated(mail({ status: 'DONE' }), {}), false)
 })

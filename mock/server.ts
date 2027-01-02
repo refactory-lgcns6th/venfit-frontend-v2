@@ -6,7 +6,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { answerHold } from './hold.ts'
-import { answerMail, askAgain, askJobs, draftsOf } from './mail.ts'
+import { answerMail, askAgain, askJobs, draftsOf, legalJobs } from './mail.ts'
 import { answerNego, proposals } from './nego.ts'
 import { answerQuotes, latestOf, sentOf } from './quotes.ts'
 import { answerReply, needsReply } from './reply.ts'
@@ -108,7 +108,7 @@ const onHeld = (n: number, held: boolean) => {
   if (held) return void (heldAt.has(n) || heldAt.set(n, Date.now()))
   const since = clock(n)
   heldAt.delete(n)
-  for (const job of [...rfqs.has(n) ? [rfqs.get(n)!] : [], ...n === 1002 ? [more] : [], ...digs.get(n) ?? [], ...askJobs.filter((j) => j.n === n), ...proposals.filter((j) => j.n === n)]) if (job.readyAt > since) job.readyAt += Date.now() - since
+  for (const job of [...rfqs.has(n) ? [rfqs.get(n)!] : [], ...n === 1002 ? [more] : [], ...digs.get(n) ?? [], ...[...askJobs, ...legalJobs()].filter((j) => j.n === n), ...proposals.filter((j) => j.n === n)]) if (job.readyAt > since) job.readyAt += Date.now() - since
 }
 type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[]; conditions?: { text: string; isRequired: boolean }[]; removes?: string[] }
 const digs = new Map<number, Dig[]>()
@@ -709,7 +709,7 @@ createServer(async (req, res) => {
   const operation = url.pathname.match(/^\/api\/v1\/operations\/([^/]+)$/)
   if (operation && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const jobs: [number, { taskRunId?: string; readyAt: number; stopped?: boolean }][] = [...rfqs, [1002, more], ...[...digs].flatMap(([n, list]) => list.map((d): [number, Dig] => [n, d])), ...askJobs.map((j): [number, typeof j] => [j.n, j]), ...proposals.map((j): [number, typeof j] => [j.n, j])]
+    const jobs: [number, { taskRunId?: string; readyAt: number; stopped?: boolean }][] = [...rfqs, [1002, more], ...[...digs].flatMap(([n, list]) => list.map((d): [number, Dig] => [n, d])), ...[...askJobs, ...legalJobs()].map((j): [number, typeof j] => [j.n, j]), ...proposals.map((j): [number, typeof j] => [j.n, j])]
     const [n, job] = jobs.find(([, j]) => j.taskRunId === operation[1]) ?? []
     if (!n || !job) return fail('NOT_FOUND', '작업을 찾을 수 없습니다.')
     return json(200, { data: { operationId: operation[1], kind: 'TASK_RUN', status: clock(n) >= job.readyAt ? job.stopped ? 'FAILED' : 'DONE' : heldAt.has(n) ? 'PENDING' : 'RUNNING', updatedAt: new Date().toISOString() } })

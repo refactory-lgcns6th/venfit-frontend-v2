@@ -103,6 +103,10 @@ test('방금 저장하거나 보낸 것보다 늦은 조회를 알아봄', () =>
   assert.equal(late({}, {}), false)
   assert.deepEqual([late({ versionNo: 1 }, { versionNo: 2 }), late({ versionNo: 3 }, { versionNo: 2, approvals: [a], fallbackAckAt: 't' })], [true, false])
   assert.deepEqual([late({}, { fallbackAckAt: 't' }), late({ fallbackAckAt: 't' }, { fallbackAckAt: 't' })], [true, false])
+  const legal = (reasonText: string) => ({ reviewRating: 'RISK', reasonText, requiresRiskAck: true, facts: [], missingInfo: [], legalRefs: [] })
+  assert.deepEqual(['같음', '다시 검토함'].map((text) => late({ status: 'ACK_WAIT', legalReview: legal(text) }, { legalReview: legal('같음') })), [true, false]) // 사유를 확인한 것이 아직 보이지 않음
+  assert.equal(isBehind(mail({ status: 'ACK_WAIT', legalReview: legal('같음') }), mail({ legalReview: legal('같음') }), true), false) // 다른 화면에서 다시 검토해 같은 이유가 나옴
+  assert.equal(isBehind(mail({}), mail({ versionNo: 2 }), true), true)
   assert.deepEqual([late({}, { status: 'DONE', approvals: [a] }), late({ status: 'DONE', approvals: [a] }, { status: 'DONE', approvals: [a] })], [true, false])
   assert.equal(late({ status: 'EXECUTING', approvals: [a] }, { status: 'DONE', approvals: [a] }), true)
   assert.equal(late({ status: 'EXECUTING', approvals: [b, a] }, { approvals: [a] }), false) // 다른 곳에서 다시 승인함

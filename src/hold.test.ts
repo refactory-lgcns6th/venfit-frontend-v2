@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { doneOf, heldBy, isHold, pathOf, pressable, readHolds, type HoldAction, type HoldRecord } from './hold.ts'
+import { applyHold, busy, doneOf, heldBy, hideShown, holdsEnded, isHold, jobOf, lastJob, ownRecord, pathOf, pressable, readHolds, settleHold, type HoldAction, type HoldRecord } from './hold.ts'
 
 const record = (kind: string, minute: number, purchaseRequestLineId?: string): HoldRecord => ({ kind, purchaseRequestLineId, createdAt: `2027-01-02T01:0${minute}:00Z`, actorKind: 'USER', actor: 'E2001', detail: { reason: `사유 ${minute}` } })
 
@@ -54,4 +54,74 @@ test('보류와 재개 기록을 끝까지 읽고, 일부만 오면 알 수 없�
   assert.ok(asked.every((url) => url.includes('/purchase-requests/p/audit-trail?purchaseRequestLineId=a&')))
   partial = true
   await assert.rejects(read(), { code: 'UNKNOWN' })
+})
+
+const store = new Map<string, string>()
+Object.assign(globalThis, { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }, document: { cookie: '' } })
+const lost = () => Response.json({ error: { code: 'UNKNOWN', message: '' } }, { status: 504 })
+const ok = (data: object) => Response.json({ data: { createdAt: '2027-01-02T01:00:00Z', ...data } })
+const refuse = (status: number, code: string) => Response.json({ error: { code, message: `${code} 안내` } }, { status })
+type Sent = { reason: string; key: string }
+const serve = (t: { mock: typeof import('node:test').mock }, answers: (() => Response)[]) => {
+  const sent: Sent[] = []
+  t.mock.method(globalThis, 'fetch', async (_: string, { body, headers }: { body: string; headers: HeadersInit }) => {
+    sent.push({ ...JSON.parse(body), key: new Headers(headers).get('Idempotency-Key') })
+    return answers.shift()!()
+  })
+  return sent
+}
+
+test('결과를 모르면 사유를 고쳐 눌러도 처음 사유와 키로 다시 보냄', async (t) => {
+  const a: HoldAction = { type: 'HOLD', target: 'lost', scope: 'LINE' }
+  const sent = serve(t, [lost, () => refuse(503, 'ERP_UNAVAILABLE'), () => ok({})])
+  await applyHold('E1', a, ' 예산 ', () => {})
+  assert.equal(jobOf(a)?.state, 'unsure')
+  await applyHold('E1', a, '다른 사유', () => {})
+  assert.equal(jobOf(a)?.state, 'unsure') // 두 번째가 거절돼도 첫 번째는 처리됐을 수 있음
+  await applyHold('E1', a, '다른 사유', () => {})
+  assert.equal(jobOf(a)?.text, '이 품목을 보류했어요.')
+  assert.equal(ownRecord(a)?.detail?.reason, '예산')
+  assert.equal(new Set(sent.map((s) => s.key)).size, 1)
+  assert.deepEqual([...new Set(sent.map((s) => s.reason))], ['예산'])
+})
+
+test('거절되면 새 키로 보내고, 누른 화면이 없어도 결과가 남음', async (t) => {
+  const a: HoldAction = { type: 'RESUME', target: 'p', scope: 'PR' }
+  const sent = serve(t, [() => refuse(403, 'FORBIDDEN'), () => ok({ reapprovalDraftIds: ['d'] })])
+  const before = holdsEnded()
+  const first = applyHold('E1', a, '끝', () => {})
+  assert.equal(busy(a), true)
+  await applyHold('E1', { ...a, type: 'HOLD' }, '겹침', () => {}) // 처리하는 동안 보내지 않음
+  await first
+  assert.equal(lastJob(a)?.state, 'failed')
+  await applyHold('E1', a, '끝', () => {})
+  assert.match(lastJob(a)!.text!, /1건은 다시 승인/)
+  assert.equal(holdsEnded(), before + 2)
+  assert.equal(sent.length, 2)
+  assert.notEqual(sent[0].key, sent[1].key)
+  hideShown()
+  assert.ok(lastJob(a)) // 아직 보이지 않은 결과는 패널을 다시 열어도 남음
+  lastJob(a)!.shown = true
+  hideShown()
+  assert.equal(lastJob(a), undefined)
+})
+
+test('결과를 모르던 일은 조회에서 확인되면 끝냄', async (t) => {
+  const a: HoldAction = { type: 'RESUME', target: 'settle', scope: 'LINE' }
+  serve(t, [lost])
+  await applyHold('E1', a, '끝', () => {})
+  settleHold('E1', a, true)
+  assert.equal(jobOf(a)?.state, 'unsure')
+  settleHold('E1', a, false)
+  assert.match(jobOf(a)!.text!, /재개했어요.*카드에서 확인/)
+})
+
+test('로그인이 풀리면 알리고 쓰던 사유를 남김', async (t) => {
+  const a: HoldAction = { type: 'HOLD', target: 'out', scope: 'LINE' }
+  store.set(`unsent E1 ${pathOf(a, 'HOLD')}`, '예산')
+  serve(t, [() => refuse(401, 'AUTH_REQUIRED')])
+  let out = 0
+  await applyHold('E1', a, '예산', () => out++)
+  assert.equal(out, 1)
+  assert.equal(store.size, 1)
 })

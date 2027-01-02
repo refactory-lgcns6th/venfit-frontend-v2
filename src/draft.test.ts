@@ -152,4 +152,7 @@ test('다시 불러와도 이 화면에서 본 동의 질문이 물은 답변에
   assert.deepEqual(relink([message('t1', 'USER')], [], [asked]).map((l) => l.consent), [undefined, asked]) // 답변이 아직 저장되지 않음
   const next = { ...asked, turnId: 't2' }
   assert.deepEqual(relink([message('t1', 'USER'), message('t2', 'USER'), message('t2', 'ASSISTANT')], [], [asked, next]).map((l) => l.consent), [undefined, asked, undefined, next]) // 저장되지 않은 질문이 새 질문보다 아래로 가지 않음
+  const hold = { type: 'HOLD' as const, target: 'a', scope: 'LINE' as const, at: 1, turnId: 't1' }
+  assert.deepEqual(relink([message('t1', 'USER'), message('t1', 'ASSISTANT'), message('t2', 'USER'), message('t2', 'ASSISTANT')], [], [], [hold]).map((l) => l.holds), [undefined, [hold], undefined, undefined])
+  assert.deepEqual(relink([message('t1', 'USER')], [], [], [hold]).map((l) => l.holds), [undefined, [hold]])
 })

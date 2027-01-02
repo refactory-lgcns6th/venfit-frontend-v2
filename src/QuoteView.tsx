@@ -1,13 +1,17 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
-import { FixForm, fixing } from './FixForm'
+import { FixForm } from './FixForm'
+import { LatestForm } from './LatestForm'
 import { fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { dateOf } from './rfq'
+import { SourceForm } from './SourceForm'
 import { useDownload } from './useDownload'
+import { changing } from './useQuoteSave'
 
 type Props = {
   empNo: string
   quoteIds: string[]
+  others: string[] // 같은 업체가 다른 회신으로 보낸 견적. 여기 견적의 상태가 그 견적에 따라 바뀌어 함께 읽음
   label: string // 어느 회신의 견적인지
   readOnly: boolean
   closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
@@ -20,22 +24,24 @@ type Props = {
 const REREAD = 5000
 
 // 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
+export function QuoteView({ empNo, quoteIds, others, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
+  const [unsettled, setUnsettled] = useState(false)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
   const waiting = (q: Quote) => !closed && isReading(q)
-  const ids = quoteIds.join()
+  const ids = [...quoteIds, '', ...others].join()
 
   useEffect(() => {
     if (!open) return
     const stop = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     const read = (again?: true) => {
-      Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
-        setQuotes(all.sort((a, b) => b.versionNo - a.versionNo))
+      Promise.all([...quoteIds, ...others].map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
+        setUnsettled(all.some((q) => q.status === 'VERSION_CONFIRM_WAIT'))
+        setQuotes(all.slice(0, quoteIds.length).sort((a, b) => b.versionNo - a.versionNo))
         setFailed(false)
         if (all.some(waiting)) timer = setTimeout(read, REREAD, true)
       }, (e: ApiError) => {
@@ -47,7 +53,7 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, closed, changes, o
         else setFailed(true)
       })
     }
-    void Promise.all(quoteIds.map((id) => fixing.get(id))).then(() => { if (!stop.signal.aborted) read() })
+    void Promise.all(changing.values()).then(() => { if (!stop.signal.aborted) read() })
     return () => { stop.abort(); clearTimeout(timer) }
   }, [open, tries, changes, closed, ids])
 
@@ -71,6 +77,8 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, closed, changes, o
             {waiting(q) && <p className="muted">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 패널을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
             {(isRead(q) || fixable(q)) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
+            {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && <SourceForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
           </div>
         )

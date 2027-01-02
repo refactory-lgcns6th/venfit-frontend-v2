@@ -1,9 +1,10 @@
 // 업체 회신의 가짜 응답. 업체의 상태는 server.ts의 견적요청(made)을 읽음
-// /chat/line-1033에서 봄: 1번 업체는 견적과 늦은 보완, 2번은 답변할 질문, 3번은 확인하지 못한 회신, 4번은 첫 조회가 실패하고 회신이 없음, 5번은 회신을 볼 수 없음
+// /chat/line-1033에서 봄: 1번 업체는 견적과 늦은 보완, 2번은 답변할 질문, 3번은 확인하지 못한 회신, 4번은 첫 조회가 실패하고 회신이 없음, 5번은 회신을 볼 수 없음, 6번은 견적이 둘이라 최신을 정해야 함
 // 첫 화면에는 연결할 회신이 셋 있음: waiting은 후보 둘, nobody는 후보 없음(PR-2026-1002로 찾음), taken은 그사이 연결됨
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { withRepicked } from './quotes.ts'
 
 type Attachment = { name: string; scanStatus: string; allowed: boolean; blockedReason?: string }
 type Mail = { mailMessageId: string; replyType: string | null; processStatus: string; hours: number; isLate?: boolean; quoteIds?: string[]; attachments?: Attachment[]; subject: string | null; bodyText: string | null }
@@ -18,6 +19,10 @@ const MAILS: Record<number, Mail[]> = {
   3: [
     { mailMessageId: 'waiting', replyType: null, processStatus: 'LINK_WAIT', hours: 4, subject: '견적 회신', bodyText: ' ' },
     { mailMessageId: 'scanning', replyType: null, processStatus: 'PROCESSING', hours: 1, quoteIds: ['q-7', 'q-8', 'q-9', 'q-10', 'q-11'], attachments: [{ name: '견적.pdf', scanStatus: 'PENDING', allowed: false, blockedReason: '첨부 파일을 검사하고 있어요.' }, { ...pdf, name: '검사 전.pdf' }], subject: '견적서 송부', bodyText: '첨부를 확인해 주세요.' },
+  ],
+  6: [
+    { mailMessageId: 'first', replyType: 'QUOTE', processStatus: 'LINKED', hours: 26, quoteIds: ['q-12'], attachments: [pdf], subject: '견적서', bodyText: '견적서를 첨부합니다.' },
+    { mailMessageId: 'second', replyType: 'QUOTE', processStatus: 'LINKED', hours: 3, quoteIds: ['q-13'], attachments: [{ ...pdf, name: '수정 견적서.pdf' }, { ...pdf, name: '재질 성적서.pdf' }], subject: 'RE: 견적서', bodyText: '첨부를 확인해 주세요.' },
   ],
 }
 const LOOSE: Mail[] = [
@@ -63,7 +68,7 @@ export async function answerReply(req: IncomingMessage, res: ServerResponse, url
       ...LOOSE.flatMap((m) => links.get(m.mailMessageId)?.to.includes(here) ? [{ ...m, replyType: links.get(m.mailMessageId)!.type, processStatus: 'LINKED' }] : []),
     ]
     if (id === 4 && first('list')) return fail('ERP_UNAVAILABLE', '회신을 불러오지 못했습니다.'), true
-    return json(200, { data: mine(n, id).map(({ hours, subject: _s, bodyText: _b, ...m }) => ({ ...m, rfqVendorId: `rv-${n}-${id}`, vendorName: nameOf(id), receivedAt: new Date(Date.now() - hours * 3600_000).toISOString(), isLate: !!m.isLate, afterHandoff: false, quoteIds: m.quoteIds ?? [], attachments: m.attachments ?? [] })) }), true
+    return json(200, { data: mine(n, id).map(({ hours, subject: _s, bodyText: _b, ...m }) => ({ ...m, rfqVendorId: `rv-${n}-${id}`, vendorName: nameOf(id), receivedAt: new Date(Date.now() - hours * 3600_000).toISOString(), isLate: !!m.isLate, afterHandoff: false, quoteIds: (m.quoteIds ?? []).flatMap(withRepicked), attachments: m.attachments ?? [] })) }), true
   }
 
   if (path === '/received-messages') {

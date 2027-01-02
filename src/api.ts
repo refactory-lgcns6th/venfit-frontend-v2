@@ -52,7 +52,7 @@ type Options = { body?: unknown; idempotencyKey?: string; ifMatch?: number | str
 
 const csrf = () => document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)?.[1]
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 async function request(method: Method, path: string, accept: string, { body, idempotencyKey, ifMatch, signal }: Options) {
   const headers: Record<string, string> = { Accept: accept }

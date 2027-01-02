@@ -15,6 +15,9 @@ const quotes = new Map([
   quote('q-8', 2, { ...unread, relation: 'ORIGINAL', status: 'EXTRACT_FAILED', convertStatus: 'FAILED', conversionFailure: { code: 'UNREADABLE_PDF', message: '암호가 설정된 PDF라 읽을 수 없습니다. 암호를 푼 파일을 업체에 요청해 주세요.' } }),
   quote('q-10', 1, { ...unread, relation: 'ORIGINAL', status: 'EXTRACT_FAILED', convertStatus: 'CONVERTED', sourceDocId: null, sourceCandidates: [], itemMatch: null }),
   quote('q-9', 1, { ...unread, relation: 'ORIGINAL', sourceDocId: null, sourceSelectionRequired: true }),
+  // 6번 업체는 견적을 두 번 보내 어느 것이 최신인지 정해야 함
+  quote('q-12', 1, { rfqVendorId: 'rv-1033-6', relation: 'ORIGINAL', isLatest: true, isFirstValid: true, sourceCandidates: [{ rawDocId: 'doc-1', name: '견적서.pdf', attachmentIndex: 0 }] }),
+  quote('q-13', 2, { rfqVendorId: 'rv-1033-6', status: 'VERSION_CONFIRM_WAIT', finalAmount: '176000.00', unitPrice: '1760.00' }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
   quote('q-6', 1, { mailMessageId: 'm-9', rfqVendorId: 'rv-3', relation: 'ORIGINAL', status: 'INCOMPLETE', sourceDocId: null, sourceCandidates: [], finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, leadTimeBasis: null, deliveryDate: '2027-01-08', moq: null, paymentTerms: null, missingFields: ['finalAmount'] }),
@@ -86,6 +89,9 @@ const draftMore = (n: number, { rfqVendorId, vendorName, quoteId }: Record<strin
   return t
 }
 
+const repicked = new Map<string, string>() // 다른 PDF를 골라 새로 만든 견적
+export const withRepicked = (id: string): string[] => [id, ...(repicked.has(id) ? withRepicked(repicked.get(id)!) : [])]
+
 type Reply = { json: (status: number, body: unknown) => unknown; fail: (code: string, message: string) => unknown }
 
 // 받은 견적과 비교표. 로그인과 역할은 부르는 쪽에서 확인함. 다룬 주소면 true
@@ -131,6 +137,48 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     if (fields.some((f) => f.evidence!.includes('유실'))) return res.destroy(), true
     json(200, { data: { quoteId: fixing, fieldStatus: q.fieldStatus, missingFields: q.missingFields, status: q.status } })
     return true
+  }
+
+  // U-128. 사유에 '유실'을 쓰면 정한 뒤 응답이 끊김
+  const settling = url.pathname.match(/^\/api\/v1\/rfq-vendors\/([^/]+)\/latest-quote$/)?.[1]
+  if (settling && req.method === 'PUT') {
+    const { quoteId, reason } = await readJson(req) as { quoteId: string; reason?: string }
+    await wait(400)
+    const q = quotes.get(quoteId)
+    const mine = [...quotes.values()].filter((x) => x.rfqVendorId === settling)
+    if (!q || !mine.includes(q)) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.'), true
+    if (mine.some((x) => x.status === 'VERSION_CONFIRM_WAIT')) {
+      if (!['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE'].includes(q.status)) return fail('VALIDATION_FAILED', '최신 견적으로 선택할 수 없는 상태입니다.'), true
+      for (const x of mine) if (x !== q && x.status !== 'REVIEWING') Object.assign(x, { status: 'SUPERSEDED', isLatest: false })
+      Object.assign(q, { status: q.missingFields?.length ? 'INCOMPLETE' : 'VALID', isLatest: true, settled: true })
+    } else if (!q.isLatest || !q.settled) return fail('VALIDATION_FAILED', '최신 견적 확정이 필요한 업체가 아닙니다.'), true
+    if (reason?.includes('유실')) return res.destroy(), true
+    return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } }), true
+  }
+
+  // U-146. 재질 성적서는 읽지 못하고, 나머지는 4초 뒤에 읽힘
+  const picking = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/source-selection$/)?.[1]
+  if (picking && req.method === 'PUT') {
+    const { rawDocId } = await readJson(req) as { rawDocId: string }
+    await wait(400)
+    const old = quotes.get(picking)
+    if (!old) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.'), true
+    const file = (old.sourceCandidates as { rawDocId: string; name: string }[]).find((c) => c.rawDocId === rawDocId)
+    const before = repicked.get(picking)
+    if (before && quotes.get(before)!.sourceDocId === rawDocId) return json(200, { data: { quoteId: before, rawDocId, status: quotes.get(before)!.status } }), true
+    if (!file || old.status === 'SUPERSEDED') return fail('VALIDATION_FAILED', '이 회신에 붙은 허용된 PDF만 고를 수 있습니다.'), true
+    const isNew = ['VALID', 'INCOMPLETE', 'VERSION_CONFIRM_WAIT'].includes(old.status)
+    const quoteId = isNew ? `q-${quotes.size + 1}` : picking
+    const next: Record<string, any> = { ...old, ...unread, quoteId, versionNo: isNew ? Math.max(...[...quotes.values()].filter((x) => x.rfqVendorId === old.rfqVendorId).map((x) => x.versionNo)) + 1 : old.versionNo, conversionFailure: null, mismatches: [], sourceDocId: rawDocId, sourceSelectionRequired: false, isLatest: false, isFirstValid: false }
+    if (isNew) {
+      Object.assign(old, { status: 'SUPERSEDED', isLatest: false })
+      repicked.set(picking, quoteId)
+    }
+    quotes.set(quoteId, next)
+    setTimeout(() => {
+      Object.assign(next, file.name === '재질 성적서.pdf' ? { status: 'EXTRACT_FAILED', convertStatus: 'FAILED', conversionFailure: { code: 'UNREADABLE_PDF', message: '암호가 설정된 PDF라 읽을 수 없습니다. 암호를 푼 파일을 업체에 요청해 주세요.' } } : { ...quotes.get('q-3')!, quoteId, rfqVendorId: old.rfqVendorId, versionNo: next.versionNo, relation: old.relation, sourceDocId: rawDocId, sourceCandidates: old.sourceCandidates })
+    }, 4000)
+    return json(200, { data: { quoteId, rawDocId, status: 'REVIEWING' } }), true
   }
 
   // U-090, U-091, U-092. 견적이 없는 업체가 있으면 회신 기한 전으로 봄. 사유에 '협상'을 쓰면 협상 중으로 봄. PR-2026-1013은 업체를 선정한 뒤 끝남

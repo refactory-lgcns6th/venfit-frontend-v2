@@ -5,6 +5,7 @@ import { Panel } from './Panel'
 import { QuoteView } from './QuoteView'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
+import { changing } from './useQuoteSave'
 
 type Props = {
   empNo: string
@@ -66,6 +67,10 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     )
     return () => stop.abort()
   }, [rfqId, rfqVendorId, changes, tries])
+
+  useEffect(() => { // 패널을 닫았다 여는 사이 끝난 변경을 반영함. 다른 PDF로 읽으면 새 견적이 생김
+    for (const done of changing.values()) void done.then(() => setTries((n) => n + 1))
+  }, [])
 
   const reread = () => {
     if (top.current?.parentElement!.contains(document.activeElement)) top.current.focus({ preventScroll: true }) // 누른 버튼이 사라짐. 그사이 채팅을 쓰고 있으면 그대로 둠
@@ -129,7 +134,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         <ul className="evs">
           {replies.map((r) => (
             <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut}>
-              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
+              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} others={replies.flatMap((x) => x === r ? [] : x.quoteIds)} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); setTries((n) => n + 1) /* 다른 PDF로 읽으면 새 견적이 생김 */; onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
             </ReplyItem>
           ))}
         </ul>

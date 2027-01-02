@@ -17,7 +17,7 @@ export type AuditRecord = {
   detail?: Detail
 }
 type Detail = {
-  action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; legal_ack?: boolean; matched?: boolean; review_rating?: string; code?: string
+  action?: string; decision?: string; late_decision?: string; deadline_action?: string; revoke_requested?: boolean; needs_buyer_reply?: boolean; decided_at?: string; legal_ack?: boolean; matched?: boolean; review_rating?: string; code?: string
   reason?: string; end_reason?: string; evidence_note?: string; new_deadline?: string; version_no?: number; receipt_no?: string
   vendor_id?: number; vendor_ids?: number[]; rfq_vendor_id?: string; draft_id?: string; draft_version_id?: string; quote_id?: string
   fields?: { name: string; status: string }[]
@@ -40,7 +40,7 @@ export function withNewest(old: Trail | undefined, page: Omit<Trail, 'first'>): 
 // U-022 중 업체를 찾는 데 쓰는 것
 export type LineVendors = {
   rfq: Pick<Rfq, 'rfqId' | 'vendors'> | null
-  erpTransfers?: { receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
+  erpTransfers?: { approvedAt?: string | null; receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
 }
 
 export type Replied = { rfqVendorId: string | null; quoteIds: string[] } // U-059 중 견적의 업체를 찾는 데 쓰는 것
@@ -61,6 +61,14 @@ export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Replie
 // names에 있는 업체의 기록인지. 업체 하나만 넣은 names를 주면 그 업체의 기록을 고름
 export const isAbout = ({ targetId, detail: d = {} }: AuditRecord, names: Map<string | number, string>) =>
   [targetId, d.vendor_id, d.rfq_vendor_id, d.draft_id, d.quote_id, ...(d.vendor_ids ?? []), ...(d.receipts ?? []).map((r) => r.rfq_vendor_id)].some((id) => names.has(id!))
+
+// 승인 기록에는 무엇을 승인했는지가 없음. 협상 목표의 승인에만 시각(decided_at)이 없고, ERP 전송의 승인은 U-022와 시각이 같음. 메일은 승인 이력(approvals)에서 찾음
+export function approvedOf({ kind, targetId, detail: d = {} }: AuditRecord, approvals: Map<string, string>, erpTransfers: LineVendors['erpTransfers'] = []) {
+  if (kind !== 'APPROVED') return
+  if (approvals.has(targetId)) return '메일'
+  if (!d.decided_at) return '협상 목표'
+  return erpTransfers.some((t) => Math.abs(Date.parse(t.approvedAt ?? '') - Date.parse(d.decided_at!)) < 1000) ? 'ERP 전송' : undefined
+}
 
 // 기록에서 열 수 있는 원본. 받은 메일(U-060), 견적서(U-071), 보내거나 승인한 메일(U-052)
 export type Source = { mailMessageId: string } | { quoteId: string } | { draftId: string; versionNo?: number; draftVersionId?: string }
@@ -90,13 +98,14 @@ const KIND: Record<string, string> = {
   MAIL_SENT: '메일 발송', REPLY_RECEIVED: '업체 회신 연결', QUOTE_EXTRACTED: '견적 내용 추출', COMPARISON_CREATED: '견적 비교표 작성', VENDOR_SELECTED: '업체 선정',
   ERP_TRANSFERRED: 'ERP 전송 완료', HOLD: '보류', RESUME: '재개',
 }
-const ACTION: Record<string, string> = { LATEST_QUOTE_CONFIRMED: '최신 견적 확정', SOURCE_SELECTED: '견적 PDF 선택', FIELDS_UPDATED: '견적 값 확인', LATE_DECIDED: '늦은 견적 반영 결정' }
+const ACTION: Record<string, string> = { CANCEL_REQUESTED: '구매요청 등록 취소 요청', LATEST_QUOTE_CONFIRMED: '최신 견적 확정', SOURCE_SELECTED: '견적 PDF 선택', FIELDS_UPDATED: '견적 값 확인', LATE_DECIDED: '늦은 견적 반영 결정' }
 const DEADLINE: Record<string, string> = { EXTEND: '회신 기한 연장', SEARCH_MORE: '추가 후보 찾기로 결정', REVIEW_RECEIVED: '받은 견적으로 진행' }
 const LATE: Record<string, string> = { ACCEPTED: '늦은 견적 반영', DECLINED: '늦은 견적 제외' }
 
 const RATING: Record<string, string> = { OK: '문제 없음', CAUTION: '주의', RISK: '위험', UNDETERMINED: '판단 불가' }
 const SENT: Record<string, string> = { SUCCEEDED: '보냄', NOT_PROCESSED: '보내지 않음', FAILED: '보내지 않음', REJECTED: '거절됨' }
 const RECEIPT: Record<string, string> = { RECEIVED: '접수됨', REJECTED: '거절됨', FAILED: '접수되지 않음' }
+const COLLECTED: Record<string, string> = { FOUND: '찾음', UNRESOLVED: '찾지 못함' }
 const withResult = (title: string, result?: string) => result ? `${title}: ${result}` : title
 
 function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRecord) {
@@ -113,6 +122,7 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   if (d.code === 'RECIPIENT_NOT_ALLOWED') return '받는 사람 문제로 메일 발송 막힘'
   if (targetType === 'MAIL_MESSAGE') return '회신 후보에서 업체 제외'
   if (targetType === 'HANDOFF_RECEIPT') return withResult('ERP 전송 결과 확인', toStatus === 'RECEIVED' && d.matched === false ? '승인한 내용과 다르게 접수됨' : RECEIPT[toStatus!])
+  if (targetType === 'EVAL_COLLECT_ITEM') return withResult('업체 근거 조사', COLLECTED[toStatus!])
   if (targetType === 'EXECUTION') return withResult('메일 발송 결과 확인', SENT[toStatus!])
   if (d.review_rating) return withResult('법률 검토 완료', RATING[d.review_rating])
   if (d.legal_ack) return '법률 검토 사유 확인'
@@ -122,16 +132,18 @@ function titleOf({ kind, actor, targetType, toStatus, detail: d = {} }: AuditRec
   return withResult(targetType === 'RFQ_VENDOR' ? '업체 상태 변경' : '상태 변경', targetType === 'RFQ_VENDOR' ? STATUS[toStatus!] : undefined)
 }
 
-// 이름을 모르는 업체와 벤핏이 코드로 남긴 사유는 보여 주지 않음
-export function recordOf(r: AuditRecord, names: Map<string | number, string>, me: { empNo: string; displayName: string }) {
+// 벤핏이 코드로 남긴 사유는 보여 주지 않음. approved는 승인한 것
+export function recordOf(r: AuditRecord, names: Map<string | number, string>, me: { empNo: string; displayName: string }, approved?: string) {
   const d = r.detail ?? {}
-  const vendors = (d.vendor_ids ?? [[d.rfq_vendor_id, d.vendor_id, d.draft_id, r.targetId].find((id) => names.has(id!))]).map((id) => names.get(id!))
+  const one = [d.rfq_vendor_id, d.vendor_id, d.draft_id, r.targetId].find((id) => names.has(id!))
+  const known = (d.vendor_ids ?? [one]).map((id) => names.get(id!)).filter(Boolean).join(', ')
+  const unknown = d.vendor_ids?.filter((id) => !names.has(id)).length // 추천만 하고 견적을 요청하지 않은 업체는 이름을 모름
   const receipts = (d.receipts ?? []).map((x) => [names.get(x.rfq_vendor_id), x.receipt_no && `접수번호 ${x.receipt_no}`].filter(Boolean).join(' '))
   return {
-    title: titleOf(r),
+    title: approved ? `${approved} 승인` : titleOf(r),
     who: r.actorKind !== 'USER' ? '벤핏' : r.actor === me.empNo ? me.displayName : r.actor ? `사번 ${r.actor}` : '담당자',
     lines: [
-      vendors.filter(Boolean).join(', '),
+      unknown ? known ? `${known} 외 ${unknown}곳` : `업체 ${unknown}곳` : known,
       // 비교표 번호는 최종 검토와 이어서 매겨져 몇 번째 비교표인지 알 수 없음
       d.version_no && r.targetType !== 'QUOTE_COMPARISON' && `${r.targetType === 'QUOTE' ? '견적' : '초안'} ${d.version_no}번째 버전`,
       ...(d.fields ?? []).map((f) => NAMES[f.name] && `${NAMES[f.name]}: ${f.status === 'MISMATCH' ? '맞지 않는 값으로 표시' : '맞는 값 확인'}`),

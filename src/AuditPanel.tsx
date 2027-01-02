@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { api, apiPage, goneOf, requestIdOf, type ApiError, type Gone, type Me } from './api'
-import { isAbout, namesOf, recordOf, sourceOf, withNewest, type AuditRecord, type LineVendors, type Replied, type Trail } from './audit'
+import { approvedOf, isAbout, namesOf, recordOf, sourceOf, withNewest, type AuditRecord, type LineVendors, type Replied, type Trail } from './audit'
 import { AuditSource } from './AuditSource'
 import { momentOf } from './format'
 import { Panel } from './Panel'
@@ -15,9 +15,9 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
   const [older, setOlder] = useState<'loading' | 'failed'>() // 이전 기록을 더 읽는 중
-  const [line, setLine] = useState<LineVendors>()
+  const [line, setLine] = useState<LineVendors & { first: number }>() // first는 읽기 시작할 때의 첫 기록 번호
   const [replies, setReplies] = useState<Replied[]>()
-  const [approvals, setApprovals] = useState(new Map<string, string>()) // 승인 ID → 메일의 초안 ID. 메일의 승인이 아니면 빈 글자
+  const [approvals, setApprovals] = useState(new Map<string, string>()) // 승인 ID → 메일의 초안 ID
   const [missed, setMissed] = useState<{ names?: boolean; mails?: boolean }>({}) // 기록의 업체나 메일을 찾는 데 필요한 조회가 실패함
   const [tries, setTries] = useState(0)
   const [checks, setChecks] = useState(0) // 늘어나면 기록만 다시 읽음. 딸린 조회에서 볼 수 없다고 하면 기록도 볼 수 없게 됐는지 확인함
@@ -26,6 +26,14 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
   const foot = useRef<HTMLDivElement>(null)
   const requestId = useRef<string>(undefined)
   const id = useId()
+
+  const inside = useRef(false)
+  // 초점이 있던 칸이 사라질 수 있을 때 먼저 부름
+  const keepFocus = () => { inside.current = !!top.current?.closest('.panel')?.contains(document.activeElement) }
+  useLayoutEffect(() => {
+    if (inside.current && document.activeElement === document.body) top.current!.focus({ preventScroll: true })
+    inside.current = false
+  })
 
   const read = async (signal: AbortSignal, cursor?: string) => {
     requestId.current ??= await requestIdOf(prNo, signal)
@@ -37,8 +45,8 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
     if (signal.aborted) return
     if (e.code === 'AUTH_REQUIRED') return onSignedOut()
     const gone = goneOf(e, '업무 기록을')
+    keepFocus()
     if (!gone) return then()
-    if (top.current?.closest('.panel')!.contains(document.activeElement)) top.current.focus({ preventScroll: true })
     setGone(gone)
     setState('failed')
     setTrail(undefined)
@@ -49,6 +57,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
     let timer: ReturnType<typeof setTimeout>
     setState('loading')
     read(stop.signal).then((page) => {
+      keepFocus()
       setTrail((old) => withNewest(old, page))
       setGone(undefined)
       setState('done')
@@ -77,33 +86,36 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
     if (goneOf(e, '')) setChecks((n) => n + 1)
   }
   // 기록에는 번호만 있어 업체 이름을 따로 읽음(U-022, U-059). 못 읽어도 기록은 보여 줌
+  const first = trail?.first ?? 0
   useEffect(() => {
     const stop = new AbortController()
     const { signal } = stop
     const names = async () => {
       const line = await api<LineVendors>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
-      setLine(line)
+      setLine({ ...line, first })
       if (line.rfq) setReplies(await api<Replied[]>('GET', `/rfqs/${encodeURIComponent(line.rfq.rfqId)}/replies`, { signal }))
+      keepFocus()
       setMissed((all) => ({ ...all, names: false }))
     }
     names().catch(miss(signal, 'names'))
     return () => stop.abort()
-  }, [lineId, changes, tries, trail?.first ?? 0]) // 새 기록의 업체를 모를 수 있음
-  // 승인 기록에는 어느 메일인지 없어 메일마다 승인 이력(U-052)을 읽어 찾음. 읽을 때마다 ERP를 확인하므로 모르는 승인이 있을 때만 읽음
-  const unknown = trail?.records.filter((r) => r.kind === 'APPROVED' && !approvals.has(r.targetId)).map((r) => r.targetId).join() ?? ''
-  const drafts = line?.rfq?.vendors.flatMap((v) => v.drafts.map((d) => d.draftId)).join()
+  }, [lineId, changes, tries, first]) // 새 기록의 업체를 모를 수 있음
+  // 승인 기록에는 어느 메일인지 없어 메일마다 승인 이력(U-052)을 읽어 찾음. 읽을 때마다 ERP를 확인하므로 모르는 승인이 있을 때만 읽고, 못 찾은 승인은 새 기록이 생기거나 다시 확인할 때 다시 찾음
+  const unknown = trail?.records.filter((r) => r.kind === 'APPROVED' && !approvedOf(r, approvals, line?.erpTransfers)).map((r) => r.targetId).join() ?? ''
   useEffect(() => {
-    if (!unknown || drafts === undefined) return
+    if (!unknown || !line?.rfq || line.first !== first) return // 승인보다 먼저 읽은 초안 목록으로는 찾지 않음
     const stop = new AbortController()
-    Promise.all(drafts.split(',').filter(Boolean).map(async (draftId) => {
+    Promise.all(line.rfq.vendors.flatMap((v) => v.drafts).map(async ({ draftId }) => {
       const mail = await api<{ approvals: { approvalId: string }[] }>('GET', `/mail-drafts/${encodeURIComponent(draftId)}`, { signal: stop.signal })
       return mail.approvals.map((a) => [a.approvalId, draftId] as const)
     })).then((found) => {
-      setApprovals((old) => new Map([...unknown.split(',').map((a) => [a, ''] as const), ...old, ...found.flat()]))
-      setMissed((all) => ({ ...all, mails: false }))
+      keepFocus()
+      const mails = new Map(found.flat())
+      setApprovals((old) => new Map([...old, ...mails]))
+      setMissed((all) => ({ ...all, mails: !line.erpTransfers?.length && unknown.split(',').some((a) => !mails.has(a)) })) // ERP로 보낸 품목이면 앞서 한 전송 승인일 수 있음
     }, miss(stop.signal, 'mails'))
     return () => stop.abort()
-  }, [unknown, drafts, tries])
+  }, [unknown, line, first])
 
   const again = () => { top.current!.focus({ preventScroll: true }); setTries((n) => n + 1) } // 누른 버튼이 사라짐
   const more = () => { foot.current!.focus({ preventScroll: true }); setOlder('loading') }
@@ -136,7 +148,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
         <ul className="evs">
           {records!.map((r, i) => {
             if (!shown.includes(r)) return null
-            const { title, who, lines } = recordOf(r, names, me)
+            const { title, who, lines } = recordOf(r, names, me, approvedOf(r, approvals, line?.erpTransfers))
             const source = sourceOf(r, approvals)
             return (
               <li className="ev" key={trail!.first - i}>

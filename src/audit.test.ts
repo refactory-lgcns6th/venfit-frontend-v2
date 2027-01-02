@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isAbout, namesOf, readDraft, recordOf, sourceOf, withNewest, type AuditRecord } from './audit.ts'
+import { approvedOf, isAbout, namesOf, readDraft, recordOf, sourceOf, withNewest, type AuditRecord } from './audit.ts'
 
 const me = { empNo: 'P1', displayName: '한지산' }
 const vendor = (n: number, vendorName: string | null) => ({ rfqVendorId: `rv${n}`, vendorId: n, vendorName, needsBuyerReply: false, status: 'QUOTED', drafts: [{ draftId: `d${n}`, kind: 'RFQ_MAIL', status: 'DONE' }] })
 const names = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀'), vendor(2, null)] }, erpTransfers: [{ receipts: [{ handoffReceiptId: 'h1', rfqVendorId: 'rv1' }] }] }, [{ rfqVendorId: 'rv1', quoteIds: ['q1'] }, { rfqVendorId: 'rv1', quoteIds: ['q2'] }, { rfqVendorId: null, quoteIds: [] }])
 const read = (more: Partial<AuditRecord>) => recordOf({ createdAt: '2026-12-29T01:00:00Z', kind: 'STATUS_CHANGED', actorKind: 'USER', actor: 'P1', targetType: 'QUOTE', targetId: 't', ...more }, names, me)
 
-test('업체 이름, 버전, 접수번호를 붙이고 이름을 모르면 뺌', () => {
+test('업체 이름, 버전, 접수번호를 붙이고, 이름을 모르는 업체는 수로 알림', () => {
   assert.deepEqual(read({ kind: 'VENDOR_SELECTED', targetType: 'QUOTE_COMPARISON', detail: { vendor_id: 1, rfq_vendor_id: 'rv1', version_no: 2 } }), { title: '업체 선정', who: '한지산', lines: ['한빛정밀'] })
   assert.deepEqual(read({ kind: 'COMPARISON_CREATED', targetType: 'QUOTE_COMPARISON', detail: { version_no: 3 } }), { title: '견적 비교표 작성', who: '한지산', lines: [] })
-  assert.deepEqual(read({ kind: 'RFQ_TARGET_CONFIRMED', detail: { vendor_ids: [1, 2, 3] } }).lines, ['한빛정밀'])
+  assert.deepEqual(read({ kind: 'RFQ_TARGET_CONFIRMED', detail: { vendor_ids: [1, 2, 3] } }).lines, ['한빛정밀 외 2곳'])
+  assert.deepEqual(read({ kind: 'RECOMMEND_DONE', detail: { vendor_ids: [2, 3] } }).lines, ['업체 2곳'])
+  assert.deepEqual(read({ kind: 'RECOMMEND_DONE', detail: { vendor_ids: [1] } }).lines, ['한빛정밀'])
+  assert.deepEqual(read({ kind: 'RECOMMEND_DONE', detail: { vendor_ids: [] } }).lines, [])
   assert.deepEqual(read({ kind: 'ERP_TRANSFERRED', actorKind: 'TOOL', actor: 'erp.transfer', detail: { receipts: [{ rfq_vendor_id: 'rv1', receipt_no: '80' }, { rfq_vendor_id: 'rv2', receipt_no: '81' }, { rfq_vendor_id: 'rv1' }, { rfq_vendor_id: 'rv2' }] } }), { title: 'ERP 전송 완료', who: '벤핏', lines: ['한빛정밀 접수번호 80', '접수번호 81', '한빛정밀'] })
 })
 
@@ -36,6 +39,9 @@ test('상태 변경은 무엇을 했는지로 바꿔 보여 줌', () => {
     [{ targetType: 'HANDOFF_RECEIPT', toStatus: 'REJECTED', detail: { matched: false } }, 'ERP 전송 결과 확인: 거절됨'],
     [{ targetType: 'EXECUTION', toStatus: 'SUCCEEDED' }, '메일 발송 결과 확인: 보냄'],
     [{ targetType: 'EXECUTION', toStatus: 'NOT_PROCESSED' }, '메일 발송 결과 확인: 보내지 않음'],
+    [{ targetType: 'EVAL_COLLECT_ITEM', toStatus: 'FOUND' }, '업체 근거 조사: 찾음'],
+    [{ targetType: 'EVAL_COLLECT_ITEM', toStatus: 'UNRESOLVED' }, '업체 근거 조사: 찾지 못함'],
+    [{ targetType: 'PURCHASE_REQUEST', toStatus: 'RESULT_WAIT', detail: { action: 'CANCEL_REQUESTED' } }, '구매요청 등록 취소 요청'],
     [{ targetType: 'DRAFT_VERSION', detail: { review_rating: 'RISK' } }, '법률 검토 완료: 위험'],
     [{ targetType: 'DRAFT_VERSION', detail: { legal_ack: true } }, '법률 검토 사유 확인'],
     [{ targetType: 'RFQ_VENDOR', toStatus: 'NEGOTIATING' }, '협상 시작'],
@@ -88,6 +94,18 @@ test('기록마다 열 수 있는 원본을 찾고, 메일이 아닌 승인과 �
 test('메일 승인 기록에도 업체 이름을 붙임', () => {
   const named = namesOf({ rfq: { rfqId: 'r1', vendors: [vendor(1, '한빛정밀')] } }, [], new Map([['a1', 'd1']]))
   assert.deepEqual(recordOf({ createdAt: '', kind: 'APPROVED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId: 'a1', detail: { draft_version_id: 'v1' } }, named, me), { title: '승인', who: '한지산', lines: ['한빛정밀'] })
+})
+
+test('무엇을 승인했는지 구분하고, 모르면 승인으로만 보임', () => {
+  const at = '2026-12-29T01:00:00.123456Z'
+  const record = (targetId: string, decided_at?: string): AuditRecord => ({ createdAt: '', kind: 'APPROVED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId, detail: { draft_version_id: 'v1', decided_at } })
+  const approved = (r: AuditRecord) => approvedOf(r, new Map([['a1', 'd1']]), [{ approvedAt: null, receipts: [] }, { approvedAt: '2026-12-29T01:00:00.124Z', receipts: [] }])
+  assert.equal(approved(record('a1', at)), '메일')
+  assert.equal(approved(record('a2')), '협상 목표')
+  assert.equal(approved(record('a3', at)), 'ERP 전송')
+  assert.equal(approved({ ...record('a2'), kind: 'HOLD' }), undefined)
+  assert.equal(approved(record('a4', '2026-12-29T02:00:00Z')), undefined)
+  assert.deepEqual(['ERP 전송', undefined].map((what) => recordOf(record('a3'), names, me, what).title), ['ERP 전송 승인', '승인'])
 })
 
 test('승인한 버전을 최신부터 거슬러 찾고, 없으면 다른 버전을 보이지 않음', async (t) => {

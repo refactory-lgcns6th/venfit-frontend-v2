@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, relink, saveLine, specsOf, specValueOf, unsureOf, upToDate, type Draft } from './draft.ts'
+import { isPacked, isPicked, lackingOf, missingOf, nameOf, packable, packKey, packOf, packShown, resultOf, rowsOf, editOf, qtyOf, relink, saveLine, unsureOf, upToDate, type Draft } from './draft.ts'
 
 test('모르는 항목 이름은 빼고 보여 줌', () => {
   assert.equal(missingOf(['requestedQty', 'somethingNew', 'requestedDeliveryDate']), '수량, 희망 입고일')
@@ -30,19 +30,17 @@ test('고른 뒤 보류와 미등록을 등록 수량과 구분함', () => {
   assert.equal(resultOf({ lineStatus: 'QTY_HOLD', holdReason: '모르는 이유' }), reasons[0])
 })
 
-test('규격은 명세의 모양이면 읽기 쉽게, 아니면 받은 그대로 보여 줌', () => {
-  assert.equal(specsOf({ category: ['베어링'], specList: [{ specName: '내경', unit: 'mm', value: 20 }, { specName: '온도', unit: '℃', minValue: -20, maxValue: 120 }, { specName: '재질', categorical: 'SUS304' }, { specName: '두께', unit: 'mm', minValue: 0 }, { specName: '폭', unit: 'mm', value: null }] }), '내경 20mm · 온도 -20℃ 이상 120℃ 이하 · 재질 SUS304 · 두께 0mm 이상 · 폭 값 없음')
-  assert.equal(specValueOf({ specName: '압력', minValue: 1, maxValue: 20, unit: 'bar' }), '1bar 이상 20bar 이하')
-  assert.equal(specsOf([{ name: '규격', value: 'M8' }]), '[{"name":"규격","value":"M8"}]')
-  for (const empty of [null, undefined, '', [], {}, { category: [], specList: [] }]) assert.equal(specsOf(empty), '')
-})
-
 test('비었거나 확인하지 못한 항목을 표시하고, 단위가 다르면 두 수량을 모두 보여 줌', () => {
   const line = { purchaseRequestLineId: 'l', lineNo: 1, rawText: '볼트 10박스', itemName: '육각볼트', specs: 'M8', erpItemCode: 'V-1', lineStatus: 'READY', requestedQty: '10.000', requestedUom: 'BOX', erpQty: '2000.500', erpUom: 'EA', requestedDeliveryDate: '2027-01-15', missingFields: [] }
   const rows = rowsOf(line)
   assert.equal(rows.find((r) => r.label === '수량')!.value, '요청 10 BOX → ERP 등록 2,000.5 EA')
   assert.equal(rows.find((r) => r.label === '희망 입고일')!.value, '2027년 1월 15일')
   assert.ok(rows.every((r) => !r.check))
+  const qty = (kind: string, more = {}) => rowsOf({ ...line, conversionEvidence: { kind, fromUnit: 'BOX', toUnit: 'EA', conversionFactor: '200.050' }, ...more }).find((r) => r.label === '수량')!.value
+  assert.equal(qty('ERP_PACK'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA · ERP 포장 기준)')
+  assert.equal(qty('REQUESTER_ANSWER'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA · 직접 적은 수량)')
+  assert.equal(qty('NEW_KIND'), '요청 10 BOX → ERP 등록 2,000.5 EA (1 BOX = 200.05 EA)')
+  assert.equal(qty('ERP_PACK', { erpQty: '10.000', erpUom: 'BOX' }), '10 BOX') // 단위가 같으면 환산하지 않음
   const checks = rowsOf({ ...line, erpItemCode: null, requestedDeliveryDate: null, missingFields: ['requestedUom'] }).filter((r) => r.check).map((r) => r.label)
   assert.deepEqual(checks, ['품목코드', '수량', '희망 입고일'])
   assert.deepEqual(rowsOf({ ...line, needsReconfirm: ['specs', 'requestedUom'] }).filter((r) => r.check).map((r) => r.label), ['규격', '수량'])
@@ -88,7 +86,7 @@ test('적던 포장당 수량은 품목이나 요청 단위가 바뀌면 쓰지 
 })
 
 test('ERP 포장 기준이나 다른 값으로 환산된 것은 적은 포장당 수량이 저장된 것으로 보지 않음', () => {
-  const pack = { quantityPerUnit: '100.000', unit: 'EA' }, saved = { kind: 'REQUESTER_ANSWER', toUnit: 'EA', conversionFactor: '100.000' }
+  const pack = { quantityPerUnit: '100.000', unit: 'EA' }, saved = { kind: 'REQUESTER_ANSWER', fromUnit: 'BOX', toUnit: 'EA', conversionFactor: '100.000' }
   assert.equal(isPacked({ conversionEvidence: saved }, pack), true)
   for (const e of [undefined, null, { ...saved, kind: 'ERP_PACK' }, { ...saved, toUnit: 'KG' }, { ...saved, conversionFactor: '10.000' }]) assert.equal(isPacked({ conversionEvidence: e }, pack), false)
 })

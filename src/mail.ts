@@ -1,4 +1,5 @@
 import type { ApiError } from './api'
+import { unsure } from './select.ts'
 
 // U-052
 export type Mail = {
@@ -68,12 +69,6 @@ const REFUSED: Record<string, string> = {
   SEND_LIMIT_REACHED: '이 업체에 보낼 수 있는 횟수를 모두 써서 보내지 않았어요.',
   ERP_NOT_READY: 'ERP에서 구매요청이 아직 승인되지 않아 메일을 보내지 않았어요. ERP 승인이 끝나면 이 메일을 다시 승인해 주세요.',
 }
-// 같은 판을 다시 승인하면 같은 요청이라 한 번만 나감
-export function keyFor(keys: Map<string, string>, about: string) {
-  if (!keys.has(about)) keys.set(about, crypto.randomUUID())
-  return keys.get(about)!
-}
-export const unsure = ({ code }: Pick<ApiError, 'code'>) => code === 'NETWORK' || code === 'UNKNOWN' // 서버가 받았는지 모름
 // 나가지 않은 것이 확실해 다음 승인을 새 요청으로 보내도 됨. 키가 충돌하거나 장애(503)면 앞 요청의 결과를 모르므로 키를 바꾸지 않음
 export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && e.code !== 'IDEMPOTENCY_CONFLICT' && !/_UNAVAILABLE$/.test(e.code)
 // 읽은 이력이 지금 키로 보낸 것이고 나가지 않았음. 다른 키의 이력이면 지금 키의 결과는 아직 모름. 백엔드는 키의 붙임표를 떼고 저장함

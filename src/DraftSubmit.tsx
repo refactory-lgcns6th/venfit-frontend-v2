@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { whenOf } from './format'
 import { lackingOf, nameOf, type Draft } from './draft'
+import { keyFor } from './select'
 import { cancelDraft, caughtUp, closedFrom, ENDED, FIX, standingOf, submissionOf, submitDraft, WAITING, type Result } from './submit'
 import { useResult } from './useResult'
 
@@ -27,10 +28,6 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
   const ask = useRef<HTMLDialogElement>(null) // 취소할지 묻는 창
   const id = useId()
   const about = `${purchaseRequestId} ${versionNo}`
-  const keyOf = () => {
-    if (!keys.has(about)) keys.set(about, crypto.randomUUID())
-    return keys.get(about)!
-  }
   const { known, state, refused, waiting, unknown, fix, open, canSubmit, changed } = standingOf(draft, outdated, result, pressed)
   const { box, live } = useResult((status?.error && status) || known)
 
@@ -39,7 +36,7 @@ export function DraftSubmit({ draft, outdated, locked, editing, result, onResult
     setPressed((before) => what === 'check' ? before ?? versionNo : versionNo)
     setStatus({ text: { submit: 'ERP에 등록하고 있어요.', check: '등록 결과를 확인하고 있어요.', cancel: '초안을 취소하고 있어요.' }[what] })
     try {
-      const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyOf())
+      const { failed, now } = what === 'submit' ? await submitDraft(purchaseRequestId, versionNo, keyFor(keys, about))
         : what === 'cancel' ? await cancelDraft(purchaseRequestId) : { failed: undefined, now: await submissionOf(purchaseRequestId) }
       if (what === 'cancel' && failed && !now) {
         if (failed.code === 'DRAFT_NOT_EDITABLE') await onReload(closedFrom(draft))

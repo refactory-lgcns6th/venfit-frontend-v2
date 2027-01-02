@@ -9,6 +9,7 @@ const now = new Date('2026-12-28T00:00:00Z')
 test('고르기만 했거나 해제한 업체는 견적요청 중으로 보지 않음', () => {
   assert.deepEqual(underway(rfq(vendor(1, 'SELECTED'), vendor(2, 'REMOVED'), vendor(3, 'REPLY_WAIT'), vendor(4, 'NEW_STATUS'))).map((v) => [v.vendorId, v.text]), [[3, '회신 대기'], [4, '진행 중']])
   assert.deepEqual(underway(null), [])
+  assert.deepEqual(underway(rfq(vendor(3, 'REPLY_WAIT'), vendor(4, 'NO_REPLY'), vendor(5, 'QUOTED'), vendor(6, 'QUOTE_REVIEW'))).map((v) => v.replied), [false, false, true, true]) // 회신한 업체가 있어야 비교함
 })
 
 test('메일을 거절한 업체는 승인 대기로 보이지 않음', () => {

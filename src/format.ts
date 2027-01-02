@@ -19,3 +19,14 @@ export function specValueOf({ unit, value, minValue, maxValue, categorical }: Sp
   return range || (one == null ? '값 없음' : `${one}${u}`)
 }
 export const momentOf = (at: string) => new Date(at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+// 명세(T-03)의 모양이 아니면 숨기지 않게 받은 그대로 보여 줌
+export function specsOf(specs: unknown): string {
+  if (typeof specs === 'string') return specs
+  if (!specs) return ''
+  const list = (specs as { specList?: Spec[] }).specList
+  if (!Array.isArray(list) || list.some((s) => !s?.specName)) return Object.keys(specs).length ? JSON.stringify(specs) : ''
+  return list.map((s) => `${s.specName} ${specValueOf(s)}`).join(' · ')
+}
+
+export const amount = (qty?: string | null, uom?: string | null) => qty ? `${Number(qty).toLocaleString('ko-KR')} ${uom ?? ''}`.trim() : ''

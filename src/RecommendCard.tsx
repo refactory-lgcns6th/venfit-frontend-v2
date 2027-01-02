@@ -51,6 +51,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [fresh, setFresh] = useState<string>() // 방금 끝까지 한 일. 근거 조사나 재추천
   const [comparing, setComparing] = useState(0) // 견적 비교를 누른 횟수. 누를 때마다 새로 계산함
+  const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 견적 비교를 다시 눌러도 남음
   const formId = useId()
   const [closed, setClosed] = useState<string>() // ERP에서 삭제돼 끝난 품목의 사유와 시각
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
@@ -383,7 +384,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} frozen={readOnly || !!closed} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
+    {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )
 }

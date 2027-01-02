@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyHold, busy, doneOf, heldBy, hideShown, holdsEnded, isHold, jobFor, jobOf, lastJob, ownRecord, pathOf, pressable, readHolds, settleHold, type HoldAction, type HoldRecord } from './hold.ts'
+import { applyHold, busy, doneOf, heldBy, hideShown, holdsEnded, isHold, jobFor, jobOf, lastJob, ownRecord, pathOf, pressable, readHolds, resumeOf, settleHold, watchHolds, type HoldAction, type HoldRecord } from './hold.ts'
 
 const record = (kind: string, minute: number, purchaseRequestLineId?: string): HoldRecord => ({ kind, purchaseRequestLineId, createdAt: `2027-01-02T01:0${minute}:00Z`, actorKind: 'USER', actor: 'E2001', detail: { reason: `사유 ${minute}` } })
 
@@ -190,4 +190,36 @@ test('로그인이 풀리면 알리고 쓰던 사유를 남김', async (t) => {
   await applyHold('E1', a, '예산', () => out++)
   assert.equal(out, 1)
   assert.equal(store.size, 1)
+})
+
+test('채팅 카드에서 보류한 뒤에는 그 보류의 재개만 이어서 보임', async (t) => {
+  const a: HoldAction = { type: 'HOLD', target: 'card', scope: 'LINE', at: Date.now() }
+  assert.equal(resumeOf(a, jobFor(a)), undefined)
+  serve(t, [() => ok({}), () => ok({}), lost, () => ok({})])
+  await applyHold('E1', { ...a, type: 'RESUME' }, '보류하기 전', () => {})
+  await new Promise((r) => setTimeout(r, 2))
+  await applyHold('E1', a, '예산', () => {})
+  const resume = resumeOf(a, jobFor(a))!
+  assert.equal(resume.type, 'RESUME')
+  assert.equal(jobFor(resume), undefined)
+  await applyHold('E1', a, '다시', () => {})
+  await applyHold('E1', a, '다시', () => {})
+  assert.equal(resumeOf(a, jobFor(a)), undefined) // 뒤늦게 확인한 보류
+})
+
+test('결과가 나오면 다른 탭에 알리고, 다른 탭의 알림을 받으면 다시 읽게 함', async (t) => {
+  const other = new BroadcastChannel('venfit-holds')
+  const heard = () => new Promise<void>((r) => { other.onmessage = () => r() })
+  let told = () => {}
+  const stop = watchHolds(() => told())
+  t.after(() => { stop(); other.close() })
+  serve(t, [() => ok({})])
+  const sent = heard()
+  await applyHold('E1', { type: 'HOLD', target: 'tabs', scope: 'LINE' }, '예산', () => {})
+  await sent
+  const before = holdsEnded()
+  const got = new Promise<void>((r) => { told = r })
+  other.postMessage('')
+  await got
+  assert.equal(holdsEnded(), before + 1)
 })

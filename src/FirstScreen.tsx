@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, apiPage, apiPart, goneOf, type ApiError } from './api'
 import { AlertPanel } from './AlertPanel'
 import { CodeMappings } from './CodeMappings'
 import { whenOf } from './format'
+import { holdsEnded, watchHolds } from './hold'
 import { Home } from './Home'
 import { IconChevronRight } from './Icons'
 import { UnlinkedReplies } from './UnlinkedReplies'
@@ -15,7 +16,7 @@ type Props = { empNo: string; name: string; panel?: string; onPanel: (key?: stri
 type State<T> = { rows: T[]; partial: boolean; missed?: string; asOf?: string }
 
 // 첫 화면의 인사와 목록. 불러오기, 실패, 다시 불러오기는 두 역할이 같음
-function useList<T>(what: string, read: (signal: AbortSignal) => Promise<State<T>>, onSignedOut: () => void) {
+function useList<T>(what: string, read: (signal: AbortSignal) => Promise<State<T>>, onSignedOut: () => void, changes = 0 /* 바뀌면 다시 읽음 */) {
   const [data, setData] = useState<State<T>>()
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -42,7 +43,7 @@ function useList<T>(what: string, read: (signal: AbortSignal) => Promise<State<T
   useEffect(() => {
     void load()
     return () => running.current?.abort()
-  }, [])
+  }, [changes])
   return { data, busy, error, barred, load, running }
 }
 
@@ -57,6 +58,8 @@ function List({ label, items, busy, error, barred, partial, missed, none, again,
   const note = noteOf({ busy, error, partial, missed, count: items.length, none })
   // 누른 버튼이 사라져도 초점이 목록에 남음
   const press = (go: () => void) => () => { if (!busy) { box.current!.focus({ preventScroll: true }); go() } }
+  const inside = box.current?.contains(document.activeElement) // 다른 탭에서 보류해 저절로 다시 읽을 때도 같음
+  useLayoutEffect(() => { if (inside && document.activeElement === document.body) box.current!.focus({ preventScroll: true }) })
   return (
     <section className="todo enter" ref={box} tabIndex={-1} aria-label={label} aria-busy={busy}>
       {items.length > 0 && <h3>{label}</h3>}
@@ -106,7 +109,7 @@ export function BuyerHome({ empNo, name, panel, onPanel, onAsk, onSignedOut }: P
     setPrs((old) => Object.fromEntries(Object.entries(old).filter(([, pr]) => pr))) // 읽어 둔 것은 새로 올 때까지 그대로 보임
     readPrs(idsOf(all ? rows : rows.slice(0, FIRST)), signal)
     return { rows, partial, missed: missedOf(failed), asOf: b.asOf }
-  }, onSignedOut)
+  }, onSignedOut, useSyncExternalStore(watchHolds, holdsEnded))
   const rows = data?.rows ?? []
   const shown = all ? rows : rows.slice(0, FIRST)
   const showAll = () => {

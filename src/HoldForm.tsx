@@ -1,6 +1,7 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Card } from './Card'
-import { applyHold, busy, holdChanges, jobFor, jobOf, nameOf, pathOf, watchHolds, type HoldAction, type HoldJob } from './hold'
+import { momentOf } from './format'
+import { applyHold, busy, holdChanges, jobFor, jobOf, nameOf, pathOf, resumeOf, watchHolds, type HoldAction, type HoldJob } from './hold'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; action: HoldAction; onSignedOut: () => void }
@@ -41,17 +42,25 @@ export const HoldStatus = ({ job, type, more }: { job?: HoldJob; type: HoldActio
 )
 
 // 채팅에서 부탁한 보류와 재개(U-002 action.suggested)
-export function HoldCard({ empNo, action, newer, onSignedOut }: Props & { newer?: HoldAction /* 같은 대상에 아래에 새로 나온 버튼 */ }) {
+export function HoldCard({ empNo, action: asked, newer, onSignedOut }: Props & { newer?: HoldAction /* 같은 대상에 아래에 새로 나온 버튼 */ }) {
   useSyncExternalStore(watchHolds, holdChanges)
   const box = useRef<HTMLElement>(null)
-  const job = jobFor(action, newer)
+  const [resuming, setResuming] = useState<HoldJob>() // 재개하기를 누른 보류
+  const first = jobFor(asked, newer)
+  const resume = resumeOf(asked, first)
+  const resumed = resume && jobFor(resume, newer) // 패널에서 재개했어도 이 카드에 보임
+  const opened = !!resume && !resumed && !newer && resuming === first
+  const action = resume && (resumed || opened) ? resume : asked
+  const job = action === asked ? first : resumed
   const old = !!newer && job?.state !== 'done' && job?.state !== 'unsure'
   return (
     <Card title={`${nameOf(action.scope)} ${action.type === 'HOLD' ? '보류' : '재개'}`} box={box}>
       <div className="card-body hold-body">
         {old && <p>아래에 새로 나온 버튼을 써 주세요.</p>}
         <HoldStatus job={job} type={action.type} more={job?.late && ` 그 뒤에 ${action.type === 'HOLD' ? '재개' : '보류'}했을 수 있으니 품목 대화의 '보류·재개'에서 지금 상태를 확인해 주세요.`} />
-        {!old && job?.state !== 'done' && <HoldForm empNo={empNo} action={action} onPress={() => box.current!.focus({ preventScroll: true })} onSignedOut={onSignedOut} />}
+        {job?.record && <p className="muted">{momentOf(job.record.createdAt)} · 사유: {job.reason}</p>}
+        {resume && action === asked && !newer && <button type="button" className="btn btn-sec" onClick={() => setResuming(first)}>재개하기</button>}
+        {!old && job?.state !== 'done' && <HoldForm key={action.type} empNo={empNo} action={action} autoFocus={opened} onPress={() => box.current!.focus({ preventScroll: true })} onSignedOut={onSignedOut} />}
       </div>
     </Card>
   )

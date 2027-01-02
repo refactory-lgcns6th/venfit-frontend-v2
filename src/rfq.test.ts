@@ -24,7 +24,7 @@ test('보내기 전이거나 결과를 모르는 메일만 할 일로 봄', () =
   assert.deepEqual(underway(rfq(...states.map((s, i) => vendor(i, s)))).map((v) => v.open), [true, true, true, false, false])
   const again = { ...vendor(1, 'DRAFT_APPROVAL_WAIT'), drafts: [{ draftId: 'new', kind: 'RFQ_MAIL', status: 'APPROVAL_WAIT' }, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
   assert.deepEqual(underway(rfq(again)).map((v) => v.draftId), ['new']) // 닫힌 초안은 열지 않음
-  const closed = (status: string) => ({ ...vendor(1, status), drafts: [{ draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'last', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'ask', kind: 'REINQUIRY_MAIL', status: 'CLOSED' }] })
+  const closed = (status: string) => ({ ...vendor(1, status), drafts: [{ draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'last', kind: 'RFQ_MAIL', status: 'CLOSED' }, { draftId: 'gone', kind: 'RFQ_MAIL', status: 'SUPERSEDED' }, { draftId: 'ask', kind: 'REINQUIRY_MAIL', status: 'CLOSED' }] })
   assert.deepEqual(underway(rfq(closed('ENDED'), closed('DRAFT_APPROVAL_WAIT'))).map((v) => [v.draftId, v.open]), [['last', false], [undefined, true]]) // 끝난 업무에서는 마지막 메일의 결과를 봄
   const ended = { ...vendor(1, 'ENDED'), drafts: [...vendor(1, 'ENDED', 't').drafts, { draftId: 'old', kind: 'RFQ_MAIL', status: 'CLOSED' }] }
   assert.deepEqual(underway(rfq(ended)).map((v) => v.draftId), ['d1']) // 보낸 메일이 있으면 그것을 봄

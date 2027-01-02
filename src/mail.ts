@@ -47,7 +47,7 @@ export const isBehind = (m: Mail, known: Mail) => {
 export const withSaved = (m: Mail, { to, subject, body }: Edit, { versionNo, payloadHash }: Pick<Mail, 'versionNo' | 'payloadHash'>): Mail =>
   ({ ...m, versionNo, payloadHash, ...(to && to !== m.to[0] && { to: [to], recipientCheck: null }), subject, body, status: 'APPROVAL_WAIT', needsReapproval: false, fallbackAckAt: null })
 export const withDecision = (m: Mail, status: string, approvalId: string, decision: string): Mail =>
-  ({ ...m, status, needsReapproval: false, approvals: [...m.approvals, { approvalId, decision, approvedPayloadHash: m.payloadHash! }] })
+  ({ ...m, status, needsReapproval: false, approvals: [{ approvalId, decision, approvedPayloadHash: m.payloadHash! }, ...m.approvals] })
 
 export const STATUS: Record<string, string> = {
   WRITING: '작성 중', CONDITION_WAIT: '조건 확인 대기', LEGAL_REVIEW: '법률 검토 중', ACK_WAIT: '사유 확인 대기', APPROVAL_WAIT: '승인 대기', HOLD: '보류', EXECUTING: '발송 중', DONE: '발송 완료', CLOSED: '종료', SUPERSEDED: '새 초안으로 바뀜',
@@ -94,6 +94,8 @@ const REFUSED: Record<string, string> = {
 export const renewable = (e: Pick<ApiError, 'code'>) => !unsure(e) && !beforeRecord(e) && e.code !== 'IDEMPOTENCY_CONFLICT' && !/_UNAVAILABLE$/.test(e.code)
 // 읽은 이력이 지금 키로 보낸 것이고 나가지 않았음. 다른 키의 이력이면 지금 키의 결과는 아직 모름. 백엔드는 키의 붙임표를 떼고 저장함
 export const failedWith = ({ requestKey, status }: Pick<Send, 'requestKey' | 'status'>, key?: string) => notSent(status) && requestKey.replaceAll('-', '') === key?.replaceAll('-', '')
+// 읽은 이력이 마지막 승인의 발송임. 이력만 늦으면 앞선 발송이 옴. 승인 기록은 최근 것부터 옴
+export const isCurrent = ({ approvals }: Pick<Mail, 'approvals'>, last?: Pick<Send, 'approvalId'>) => !!last && approvals.find((a) => a.decision === 'APPROVED')?.approvalId === last.approvalId
 export const isEnded = ({ code, details }: Pick<ApiError, 'code' | 'details'>) => code === 'ERP_NOT_READY' && details.includes('CLOSED')
 export const refusedOf = (e: Pick<ApiError, 'code' | 'message' | 'details'>) => unsure(e) ? '승인이 전해졌는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.'
   : isEnded(e) ? 'ERP에서 종결된 구매요청이라 메일을 보내지 않았어요.'

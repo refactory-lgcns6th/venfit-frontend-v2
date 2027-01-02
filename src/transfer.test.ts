@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingOf, openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, unsettledOf, type Receipt } from './transfer.ts'
+import { keptOut, missingOf, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, unsentOf, unsettledOf, type Receipt } from './transfer.ts'
 
 const of = (r: Partial<Receipt>): Receipt => ({ handoffReceiptId: 'a', rfqVendorId: 'a', vendorName: '가', status: 'RECEIVED', ...r })
 
@@ -45,9 +45,18 @@ test('ERP가 답한 결과와 담당자가 정한 결과를 구분함', () => {
   for (const code of ['ERP_UNAVAILABLE', 'ALREADY_COMPLETED']) assert.match(unsettledOf({ code, message: 'x' }), /저장하지 않았어요/)
 })
 
-test('거절된 업체를 빼고 끝낸 전송은 모두 접수됐다고 하지 않음', () => {
+test('담당자가 뺀 업체만 다시 보내고, 거절된 업체를 빼고 끝낸 전송은 모두 접수됐다고 하지 않음', () => {
+  const excluded = [{ rfqVendorId: 'a', vendorName: '가', reason: 'NO_VALID_QUOTE' }, { rfqVendorId: 'b', vendorName: '나', reason: 'MOQ' }]
+  assert.deepEqual(keptOut({ excluded }), [{ rfqVendorId: 'b', reason: 'MOQ' }])
   assert.match(stateOf({ status: 'DONE', receipts: [of({ matched: true })] }), /^보낸 견적이 모두/)
   for (const status of ['DONE', 'REPLY_REVIEW_WAIT']) assert.match(stateOf({ status, receipts: [of({ matched: true }), of({ status: 'REJECTED' })] }), /빼고/)
   assert.match(stateOf({ status: 'CLOSED', receipts: [] }), /보낸 견적이 없어요/)
   assert.match(stateOf({ status: 'CLOSED', receipts: [of({ status: 'REJECTED' })] }), /더 보내지 않고 끝낸/)
+})
+
+test('다시 보낸 결과를 모르면 접수됐다고 하지 않음', () => {
+  for (const s of ['EXECUTING', 'PARTIAL']) assert.match(resentOf(s), /아직 확인하지 못했어요/)
+  assert.doesNotMatch(resentOf('CORRECTION_WAIT'), /보냈|보낸/) // 보내기 직전에 막혀도 같은 상태임
+  assert.match(unsentOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
+  assert.match(unsentOf({ code: 'VERSION_MISMATCH', message: 'x' }), /다시 준비/)
 })

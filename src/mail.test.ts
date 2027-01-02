@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, failedWith, isBehind, isSaved, noticeOf, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Mail } from './mail.ts'
+import { checkedOf, editOf, failedWith, isBehind, isCurrent, isSaved, noticeOf, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
@@ -121,13 +121,21 @@ test('메일의 상태가 바뀌면 앞서 알린 발송 결과는 옛 말임', 
 
 test('저장하거나 승인한 메일에 앞 판의 확인과 재승인 안내를 남기지 않음', () => {
   const before = mail({ isFallbackModel: true, fallbackAckAt: 't', needsReapproval: true, status: 'WRITING' })
-  const saved = withSaved(before, { ...editOf(before), subject: '새 제목' }, { versionNo: 2, payloadHash: 'h2' })
+  const saved = withSaved(before, { ...editOf(before), subject: '새 제목', body: '새 본문' }, { versionNo: 2, payloadHash: 'h2' })
   assert.deepEqual([saved.subject, saved.status, saved.needsReapproval, noticeOf(saved).needsAck, saved.recipientCheck], ['새 제목', 'APPROVAL_WAIT', false, true, 'MATCHED'])
   assert.equal(isBehind(mail({ versionNo: 2, payloadHash: 'h2', isFallbackModel: true }), saved), false)
-  assert.deepEqual([saved.body, saved.versionNo, saved.payloadHash, saved.to], [before.body, 2, 'h2', before.to])
+  assert.deepEqual([saved.body, saved.versionNo, saved.payloadHash, saved.to], ['새 본문', 2, 'h2', before.to])
+  assert.deepEqual(withSaved(before, { ...editOf(before), to: '' }, { versionNo: 2, payloadHash: 'h2' }).to, before.to) // 비운 받는 사람은 보내지 않음
   const moved = withSaved(before, { ...editOf(before), to: 'b@example.com' }, { versionNo: 2, payloadHash: 'h2' })
   assert.deepEqual([moved.to, moved.recipientCheck], [['b@example.com'], null])
   const sent = withDecision(before, 'DONE', 'a1', 'APPROVED')
   assert.deepEqual([sent.status, sent.needsReapproval, sent.approvals.length, isBehind(before, sent)], ['DONE', false, 1, true])
+  assert.deepEqual(withDecision(sent, 'WRITING', 'a2', 'REJECTED').approvals.map((a) => a.approvalId), ['a2', 'a1']) // 백엔드처럼 최근 것부터 둠
   assert.deepEqual(sent.approvals[0], { approvalId: 'a1', decision: 'APPROVED', approvedPayloadHash: before.payloadHash })
+})
+
+test('결과를 기다리는 메일에는 마지막 승인의 발송만 씀', () => {
+  const approval = (approvalId: string, decision = 'APPROVED') => ({ approvalId, decision, approvedPayloadHash: 'h1' })
+  const now = mail({ status: 'EXECUTING', approvals: [approval('a3', 'WITHDRAWN'), approval('a2'), approval('a1')] })
+  assert.deepEqual([isCurrent(now, { approvalId: 'a2' }), isCurrent(now, { approvalId: 'a1' }), isCurrent(now), isCurrent(mail({}))], [true, false, false, false])
 })

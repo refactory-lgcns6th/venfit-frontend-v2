@@ -20,6 +20,7 @@ type Props = {
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
   onReason: (text: string) => void
   onStay: () => void
+  onGone: () => void // 위의 표도 다시 읽어야 함
   onRefused: (code: string, why?: string) => boolean // 비교표도 바뀌어야 하면 true. why는 비교표에 보여 줄 까닭
   onSending: (sending: boolean) => void
   onSelected: (text: string) => void
@@ -28,7 +29,7 @@ type Props = {
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready, missing, waiting, why, reason, onReason, onStay, onRefused, onSending, onSelected, onSignedOut }: Props) {
+export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready, missing, waiting, why, reason, onReason, onStay, onGone, onRefused, onSending, onSelected, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -149,7 +150,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
       )}
       {locked && error && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => { onStay(); box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button></div>}
     </Card>
-    {picked && <TransferCard lineId={lineId} from={selected ? box : undefined} onStay={onStay} onSignedOut={onSignedOut} />}
+    {picked && <TransferCard lineId={lineId} held={held} from={selected ? box : undefined} onStay={onStay} onGone={onGone} onSignedOut={onSignedOut} />}
     {!locked && review && !picked && ranked.length > 0 && (
       <SelectCard lineId={lineId} review={review} held={held} waiting={waiting} onReview={setReview} onStay={onStay} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
         if (!onRefused(code, NOT_SELECTED)) return false

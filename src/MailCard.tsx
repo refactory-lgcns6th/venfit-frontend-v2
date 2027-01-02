@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError, goneOf, type Gone } from './api'
 import { Card } from './Card'
-import { checkedOf, editOf, failedWith, isBehind, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Edit, type Mail, type Result, type Send } from './mail'
+import { checkedOf, editOf, failedWith, isBehind, isCurrent, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Edit, type Mail, type Result, type Send } from './mail'
 import { Panel } from './Panel'
 import { keyFor, unsure } from './select'
 import { keepUnsent, unsentOf } from './unsent'
@@ -73,7 +73,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
       const query = new URLSearchParams({ targetType: 'DRAFT_VERSION', targetId: m.draftVersionId, limit: '1' })
       api<Send[]>('GET', `/executions?${query}`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) }).then(
         ([last]) => {
-          setSend(noticeOf(m).waiting && (!last || last.status === 'FAILED') ? 'failed' : last) // 결과를 기다리는데 실패한 이력이면 앞선 발송임
+          setSend(noticeOf(m).waiting && !isCurrent(m, last) ? 'failed' : last) // 앞선 발송을 확인하거나 철회하지 않게 함
           if (last && failedWith(last, keys.get(keyOf(m)))) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
         },
         (e: ApiError) => { if (failed(e)) setSend('failed') },

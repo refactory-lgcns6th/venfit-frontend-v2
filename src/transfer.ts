@@ -1,6 +1,6 @@
 import { whenOf } from './format.ts'
 import type { ApiError } from './api'
-import { EXCLUDED, unsure } from './select.ts'
+import { EXCLUDED, unsure, type Targets } from './select.ts'
 
 // U-097
 export type Receipt = { handoffReceiptId: string; rfqVendorId: string; vendorName: string | null; status: string; receiptNo?: string | null; revision?: number | null; rejectReason?: string | null; matched?: boolean | null; lastCheckedAt?: string | null }
@@ -100,3 +100,24 @@ export const settledOf = ({ receiptStatus, matched, erpLookupStatus }: { receipt
 export const unsettledOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요.'
   : e.code === 'ALREADY_COMPLETED' ? 'ERP에 이미 결과가 있거나 결과가 정해진 견적이라 저장하지 않았어요. 아직 결과가 보이지 않으면 "ERP에 다시 확인"을 눌러 주세요.'
     : e.code === 'ERP_UNAVAILABLE' ? 'ERP에서 접수 여부를 확인하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.' : e.message
+
+// 뺄 업체는 매번 모두 보내야 함. 아는 코드로 빠진 업체만 백엔드가 뺀 것으로 봄. 모르는 이유는 담당자가 뺀 것으로 봐야 몰래 다시 나가지 않음
+export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) => !(e.reason in REASON)).map(({ rfqVendorId, reason }) => ({ rfqVendorId, reason }))
+
+const RESENT: Record<string, string> = {
+  DONE: '보낸 견적을 ERP가 접수했어요.',
+  CORRECTION_WAIT: '접수되지 않았거나 다르게 접수된 견적이 있어요.',
+  REPLY_REVIEW_WAIT: '보낸 견적을 ERP가 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
+}
+export const resentOf = (status: string) => RESENT[status] ?? '전송을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
+
+const UNSENT: Record<string, string> = {
+  VERSION_MISMATCH: '그사이 견적이나 보낼 목록이 바뀌어 처리하지 않았어요. 목록을 처음부터 다시 준비해 주세요.',
+  REVIEW_VERSION_STALE: '앞서 접수된 내용이 바뀌어 처리하지 않았어요. 목록을 처음부터 다시 준비해 주세요.',
+  ALREADY_COMPLETED: '이미 ERP에 접수된 견적이 있거나 끝난 전송이라 처리하지 않았어요. 지금 표시된 결과를 확인해 주세요.',
+  TRANSFER_IN_PROGRESS: '결과를 확인하지 못한 견적이 있거나 전송하는 중이라 처리하지 않았어요. 접수 결과를 먼저 확인해 주세요.',
+  BUYER_HOLD: '보류 중인 업무라 처리하지 않았어요. 재개한 뒤 다시 시도해 주세요.',
+  ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 보내지 않았어요.',
+}
+export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
+  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요.' : UNSENT[e.code] ?? e.message

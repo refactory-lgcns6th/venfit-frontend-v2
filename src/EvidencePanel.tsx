@@ -4,16 +4,17 @@ import { specValueOf, whenOf } from './format'
 import { Panel } from './Panel'
 import { TradeHistory } from './TradeHistory'
 import { VendorDetail } from './VendorDetail'
-import { ERP, evidenceOf, judgmentsOf, SPEC_RESULT, specOf, type Evidence, type Run, type Vendor } from './recommend'
+import { DIG_NOTE, ERP, evidenceOf, judgmentsOf, SPEC_RESULT, specOf, unknownsOf, type Evidence, type Run, type Vendor } from './recommend'
 
-type Props = { lineId: string; run: Run; vendor: Vendor; onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
+type Props = { lineId: string; run: Run; vendor: Vendor; busy: boolean; /* 표를 다시 읽는 중 */ onDig?: (metaCodes: string[]) => void; /* 지금 조사를 요청할 수 있을 때만 있음 */ onGone: () => void; /* 표도 볼 수 없게 됐을 수 있음 */ onClose: () => void; onSignedOut: () => void }
 
 // U-041. 표에서 보던 추천 결과의 근거를 보여 주려고 evalRunId를 함께 보냄
-export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, onGone, onClose, onSignedOut }: Props) {
+export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, busy, onDig, onGone, onClose, onSignedOut }: Props) {
   const [found, setFound] = useState<Evidence>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
+  const [picked, setPicked] = useState<string[]>([])
   const top = useRef<HTMLDivElement>(null)
 
   // 다시 추천한 결과로 바뀌면 앞 추천의 근거를 남기지 않음
@@ -47,6 +48,8 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, on
 
   const spec = specOf(vendor)
   const judgments = found && judgmentsOf(found, vendor, criteria)
+  const unknowns = judgments ? unknownsOf(judgments, criteria) : []
+  const chosen = picked.filter((code) => unknowns.some((u) => u.metaCode === code)) // 다시 읽는 사이 확인된 조건은 뺌
   return (
     <Panel title="업체 근거" onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}>
@@ -102,6 +105,19 @@ export function EvidencePanel({ lineId, run: { evalRunId, criteria }, vendor, on
             ))}
             {!judgments.length && <p className="muted">판정한 조건이 없어요.</p>}
           </section>
+          {onDig && unknowns.length > 0 && (
+            <form className="panel-part" aria-label="더 조사하기" onSubmit={(e) => { e.preventDefault(); if (!busy) onDig(chosen) }}>
+              <h3 className="panel-sec">더 조사할 조건</h3>
+              {unknowns.map(({ metaCode, items }) => (
+                <label className="pick" key={metaCode}>
+                  <input className="chk" type="checkbox" checked={picked.includes(metaCode)} onChange={(e) => setPicked(e.target.checked ? [...picked, metaCode] : picked.filter((x) => x !== metaCode))} />
+                  <span>{items.map((u, i) => <span key={i}>{u.label}<small>{u.text}</small></span>)}</span>
+                </label>
+              ))}
+              <p className="muted">{DIG_NOTE}</p>
+              <button type="submit" className="btn btn-sec" disabled={!chosen.length} aria-disabled={busy}>{chosen.length ? `${chosen.length}개 더 조사하기` : '조건을 골라 주세요'}</button>
+            </form>
+          )}
         </>
       )}
       {!gone && <VendorDetail vendorId={vendor.vendorId} onSignedOut={onSignedOut} />}

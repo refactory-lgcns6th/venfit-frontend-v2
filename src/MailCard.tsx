@@ -10,6 +10,7 @@ import { useResult } from './useResult'
 type Props = {
   empNo: string
   name: string
+  what: '견적요청' | '재문의'
   draftId: string
   changes: number // 대화에서 메일이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -30,7 +31,7 @@ const working = new Map<string, { what: string; done: Promise<Done | undefined> 
 const ended = new Set<string>() // ERP에서 종결돼 다시 승인할 수 없는 초안. 메일 조회로는 알 수 없어 떠났다 와도 남게 함
 
 // 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
-export function MailCard({ empNo, name, draftId, changes, readOnly, closed, onlyPanel, opened, onOpen, onClose, onStay, onSent, onSignedOut }: Props) {
+export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed, onlyPanel, opened, onOpen, onClose, onStay, onSent, onSignedOut }: Props) {
   const [mail, setMail] = useState<Mail>()
   const [send, setSend] = useState<Send | 'failed'>() // 지금 판의 마지막 발송
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
@@ -215,14 +216,15 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
   const moved = editing && editing.base !== mail!.payloadHash
   const locked = !!doing || state === 'loading'
   const stale = locked || state === 'failed'
-  const again = (!gone || gone.again) && (state === 'failed' || notice?.uncertain || lost)
+  const unwritten = what === '재문의' && !closed && mail?.status === 'WRITING' && !notice!.rejected // 다른 곳에서 쓰는 중이거나 끝까지 쓰지 못함
+  const again = (!gone || gone.again) && (state === 'failed' || notice?.uncertain || lost || unwritten)
   const reread = () => {
     onStay()
     setSaid(undefined)
     setTries((n) => n + 1)
   }
   const problem = state === 'failed' && <p className="err">{gone?.text ?? (mail ? '최신 메일을 불러오지 못했어요.' : '메일을 불러오지 못했어요.')}</p>
-  const title = `${name} 견적요청 메일${mail?.payloadHash ? ` v${mail.versionNo}` : ''}`
+  const title = `${name} ${what} 메일${mail?.payloadHash ? ` v${mail.versionNo}` : ''}`
   const full = opened && (
     <Panel title="메일 전문" onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{name}{mail?.payloadHash && ` · v${mail.versionNo}`}</b>{notice && <span>{notice.status} · 받는 사람 {mail.to.join(', ') || '없음'}</span>}</div>
@@ -249,7 +251,8 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
       {notice?.waiting && !word && !doing && <p>메일이 나갔는지 아직 확인하지 못했어요. 확인될 때까지 다시 보내지 않아요.</p>}
       {lost && state === 'done' && <p className="err">발송 이력을 불러오지 못했어요.</p>}
       {notice?.unsent && last && notSent(last.status) && !word && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
-      {notice?.empty && !doing && <p>아직 내용이 없는 초안이에요. 이 업체를 견적요청 대상에서 뺐다가 다시 골라 주세요.</p>}
+      {unwritten && !doing && <p>아직 다 쓰지 못한 초안이에요. 다시 확인해도 그대로면 업체 회신의 견적 내용에서 다시 만들어 주세요.</p>}
+      {what === '견적요청' && notice?.empty && !doing && <p>아직 내용이 없는 초안이에요. 이 업체를 견적요청 대상에서 뺐다가 다시 골라 주세요.</p>}
       {notice?.hold && <p>보류 중이에요. 사유: {notice.hold}</p>}
       {over && !closed && !word?.error && notice?.unsent && <p>ERP에서 종결된 구매요청이라 이 메일은 보낼 수 없어요.</p>}
       {writable && notice?.rejected && <p>거절한 초안이에요. 고쳐서 저장하면 다시 승인할 수 있어요.</p>}

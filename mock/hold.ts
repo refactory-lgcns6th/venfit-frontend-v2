@@ -2,6 +2,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { worksOf } from './audit.ts'
 
 type Kind = 'HOLD' | 'RESUME'
 type Record = { n: number; line: boolean; kind: Kind; createdAt: string; actor: string; reason: string }
@@ -19,7 +20,8 @@ export async function answerHold(req: IncomingMessage, _res: ServerResponse, url
   if (trail && req.method === 'GET') {
     await wait(300)
     const n = Number(trail[1]) % 1000 + 1000
-    return json(200, { data: records.filter((r) => r.n === n && r.kind === url.searchParams.get('kind')).map(({ line, kind, createdAt, actor, reason }) => ({ createdAt, ...(line && { purchaseRequestLineId: `line-${n}` }), kind, actorKind: 'USER', actor, targetType: line ? 'PURCHASE_REQUEST_LINE' : 'PURCHASE_REQUEST', targetId: line ? `line-${n}` : `pr-${n}`, detail: { reason } })), meta: { nextCursor: null, partial: false } }), true
+    const holds = records.filter((r) => r.n === n && r.kind === (url.searchParams.get('kind') ?? r.kind)).map(({ line, kind, createdAt, actor, reason }) => ({ createdAt, ...(line && { purchaseRequestLineId: `line-${n}` }), kind, actorKind: 'USER', actor, targetType: line ? 'PURCHASE_REQUEST_LINE' : 'PURCHASE_REQUEST', targetId: line ? `line-${n}` : `pr-${n}`, detail: { reason } }))
+    return json(200, url.searchParams.has('kind') ? { data: holds, meta: { nextCursor: null, partial: false } } : worksOf(n, holds, url.searchParams.get('cursor'))), true
   }
   const act = path.match(/^\/(purchase-requests\/pr|purchase-request-lines\/line)-(\d+)\/(hold|resume)$/)
   if (!act || req.method !== 'POST') return false

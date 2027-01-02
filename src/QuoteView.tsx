@@ -4,6 +4,7 @@ import { FixForm } from './FixForm'
 import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
 import { comparedOf, fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { ReinquiryForm, type Asking } from './ReinquiryForm'
 import { dateOf } from './rfq'
 import { SourceForm } from './SourceForm'
 import { useDownload } from './useDownload'
@@ -18,6 +19,7 @@ type Props = {
   label: string // 어느 회신의 견적인지
   readOnly: boolean
   closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
+  asking?: Asking // 가장 늦게 받은 견적에서만 업체에 다시 물음
   changes: number // 대화에서 견적이 바뀌었을 수 있을 때마다 늘어남
   onFixed: () => void // 한 견적을 고치면 다른 견적과 업체의 상태도 바뀔 수 있음
   onGone: (text: string) => void // 회신도 볼 수 없게 됐을 수 있음. 부른 쪽이 목록을 다시 읽어 이 내용을 치움
@@ -27,7 +29,7 @@ type Props = {
 const REREAD = 5000
 
 // 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
+export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnly, closed, asking, changes, onFixed, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [unsettled, setUnsettled] = useState(false)
@@ -70,7 +72,7 @@ export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnl
         {open && quotes && <span className="sr">{quotes.some(waiting) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
       </div>
       {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(false); setTries((n) => n + 1) }}>다시 확인</button></p>}
-      {open && quotes?.map((q) => {
+      {open && quotes?.map((q, i) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (
           <div className="doc" key={q.quoteId}>
@@ -84,6 +86,7 @@ export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnl
             {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled && (!late || comparedOf(q))} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <SourceForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && !closed && i === 0 && asking && <ReinquiryForm quote={q} asking={asking} />}
           </div>
         )
       })}

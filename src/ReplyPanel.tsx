@@ -3,6 +3,7 @@ import { api, goneOf, type ApiError, type Gone } from './api'
 import { attributed, LinkForm, linking } from './LinkForm'
 import { Panel } from './Panel'
 import { QuoteView } from './QuoteView'
+import type { Asking } from './ReinquiryForm'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
 import { changing } from './useQuoteSave'
@@ -16,6 +17,7 @@ type Props = {
   unsure: boolean // 아직 확인하지 못한 회신이 있을 수 있음
   readOnly: boolean
   closed: boolean // 끝난 업무. 회신은 다른 견적요청에 연결할 수 있음
+  asking: Asking
   changes: number // 대화에서 회신이 바뀌었을 수 있을 때마다 늘어남
   onAnswered: () => void
   onChanged: () => void // 업체 상태가 바뀌었거나 표도 볼 수 없게 됐을 수 있음
@@ -28,7 +30,7 @@ type Props = {
 export const marks = new Map<string, Promise<ApiError | undefined>>()
 
 // U-059
-export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, closed, changes, onAnswered, onChanged, onClose, onSignedOut }: Props) {
+export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure, readOnly, closed, asking, changes, onAnswered, onChanged, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -114,6 +116,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     for (const { done } of linking.values()) void done.then(() => setTries((n) => n + 1)) // 연결하는 중에 읽은 목록은 연결 전의 것일 수 있음
   }, [])
 
+  const quoted = replies?.find((r) => r.quoteIds.length) // 재문의는 가장 늦게 받은 견적을 근거로 씀
   return (
     <Panel title="업체 회신" onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{name}</b>{!!replies?.length && <span>받은 회신 {replies.length}건</span>}</div>
@@ -134,7 +137,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
         <ul className="evs">
           {replies.map((r) => (
             <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut}>
-              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} others={replies.flatMap((x) => x === r ? [] : x.quoteIds)} late={r.isLate} after={r.afterHandoff} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); setTries((n) => n + 1) /* 다른 PDF로 읽으면 새 견적이 생김 */; onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
+              {!!r.quoteIds.length && <QuoteView empNo={empNo} quoteIds={r.quoteIds} others={replies.flatMap((x) => x === r ? [] : x.quoteIds)} late={r.isLate} after={r.afterHandoff} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} readOnly={readOnly} closed={closed} asking={r === quoted ? asking : undefined} changes={changes + fixes} onFixed={() => { setFixes((n) => n + 1); setTries((n) => n + 1) /* 다른 PDF로 읽으면 새 견적이 생김 */; onChanged() }} onGone={refresh} onSignedOut={onSignedOut} />}
             </ReplyItem>
           ))}
         </ul>
@@ -144,7 +147,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
 }
 
 // U-061
-function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onGone: (text: string) => void; onSignedOut: () => void }) {
+export function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onGone: (text: string) => void; onSignedOut: () => void }) {
   const file = useDownload(onSignedOut, (gone) => onGone(gone.text))
   return (
     <>

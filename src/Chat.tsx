@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
 import { AuditPanel } from './AuditPanel'
+import { Card } from './Card'
 import { Composer } from './Composer'
 import type { Answered, ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
 import { onlyPrOf, type ConversationSummary } from './conversations'
 import { DraftCard } from './DraftCard'
 import { packKey, packShown, relink, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
-import { afterLoadError, afterSendError } from './failure'
+import { afterLoad, afterLoadError, afterResumeError, afterSendError } from './failure'
 import { BuyerHome, RequesterHome } from './FirstScreen'
 import { hideShown, holdsEnded, isHold, pressable, watchHolds, type HoldAction } from './hold'
 import { HoldCard } from './HoldForm'
@@ -16,6 +17,7 @@ import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
 import { EDITABLE, FINAL, statusNow, type Outcome } from './submit'
+import { piecesOf, type Asked, type Target } from './target'
 import { UsagePanel } from './UsagePanel'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
@@ -28,9 +30,9 @@ const PROMISE: Record<Channel, string> = {
   BUYER: '메일 발송과 ERP 전송은 승인한 뒤에만 실행돼요.',
 }
 
-type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; drafts?: string[]; choices?: Choice[]; holds?: HoldAction[]; consent?: ScopeConsent }
+type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; drafts?: string[]; choices?: Choice[]; asked?: Asked[]; holds?: HoldAction[]; consent?: ScopeConsent }
 type Choice = ItemChoice & { purchaseRequestId?: string }
-type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
+type Failure = { text: string; calm?: boolean; info?: boolean; /* 답변이 실패한 것이 아님 */ actions?: { label: string; run: () => void }[] }
 
 const shownDrafts = new Map<string, Map<string, number>>() // 대화마다 본 초안과 버전. 대화 조회(U-004)에 없어, 다른 대화에 다녀와도 카드가 남게 화면 밖에 둠
 const shownConsents = new Map<string, ScopeConsent[]>() // 대화마다 물은 용역 제외 동의. 같은 이유로 화면 밖에 둠
@@ -156,8 +158,8 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       setLineId(channel === 'BUYER' && c.currentStatus.length === 1 ? c.currentStatus[0].purchaseRequestLineId : undefined)
       setReads((n) => n + 1)
       setPhase(c.isReadOnly ? 'closed' : 'idle')
-      if (c.isReadOnly) setFailure({ text: c.readOnlyReason ?? '읽기만 할 수 있는 대화예요. 새 대화에서 이어 주세요.', calm: true })
-      else if (c.messages.at(-1)?.role === 'USER') setFailure({ text: '아직 답변이 없어요. 만드는 중일 수 있으니 잠시 뒤 다시 불러와 주세요.', calm: true, action: { label: '다시 불러오기', run: load } })
+      const notice = afterLoad(c)
+      if (notice) setFailure({ ...notice, calm: true, actions: notice.again.map((to) => to === 'reload' ? reload : { label: '이어쓰기', run: () => void resume(c.isReadOnly ? 'closed' : 'idle') }) })
     } catch (error) {
       if (signal.aborted) return
       const e = error as ApiError
@@ -165,8 +167,30 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       setReads((n) => n + 1) // 볼 수 없게 된 대화면 카드도 다시 확인해 가림
       const { phase, text, again } = afterLoadError(e)
       setPhase(phase)
-      setFailure({ text, action: again && { label: '다시 불러오기', run: load } })
+      setFailure({ text, actions: again && [reload] })
     }
+  }
+  const reload = { label: '다시 불러오기', run: load }
+
+  // U-005. 버튼을 눌렀을 때만 부름. 읽기 전용이던 대화는 성공했을 때만 입력창을 엶
+  const resume = async (before: 'closed' | 'idle') => {
+    const signal = start()
+    if (before === 'idle') setPhase('loading')
+    setFailure({ text: '하던 업무를 확인하고 있어요.', calm: true, info: true })
+    try {
+      await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {}, signal })
+      setPhase('idle')
+      setFailure({ text: '하던 업무를 이어 갈 수 있어요. 필요한 내용을 말씀해 주세요.', calm: true, info: true })
+      onTurnEnd() // 왼쪽 목록의 읽기 전용 표시가 바뀜
+    } catch (error) {
+      if (signal.aborted) return
+      const e = error as ApiError
+      if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      const { text, again } = afterResumeError(e)
+      setPhase(before)
+      setFailure({ text, info: true, actions: again && [again === 'reload' ? reload : { label: '다시 시도', run: () => void resume(before) }] })
+    }
+    setReads((n) => n + 1) // 이어졌거나 볼 수 없게 됐으면 카드도 다시 확인함
   }
 
   const send = async (text: string, clientMessageId: string) => {
@@ -207,6 +231,8 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
           // 이벤트에 구매요청 ID가 없음. 초안을 읽기 전까지만 바로 앞의 draft.updated와 이음
           const choice = { ...data as ItemChoice, purchaseRequestId: lastDraft.current }
           answer((l) => ({ ...l, choices: [...l.choices ?? [], choice] }))
+        } else if (type === 'target.choice') {
+          answer((l) => ({ ...l, asked: [...l.asked ?? [], { at: l.text.length, targets: (data as { candidates: Target[] }).candidates }] }))
         } else if (type === 'scope.consent.required' && channel === 'REQUESTER') {
           const consent = { ...data as Omit<ScopeConsent, 'turnId'>, turnId }
           shownConsents.set(id.current, [...shownConsents.get(id.current) ?? [], consent])
@@ -225,18 +251,17 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       setPhase('idle')
     } catch (e) {
       if (signal.aborted && signal.reason !== 'stop') return
-      const reload = { label: '다시 불러오기', run: load }
       setReads((n) => n + 1) // 멈추거나 끊겨도 추천은 바뀌었을 수 있음
       setPhase('idle')
       if (signal.aborted) {
         dropSending()
-        return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, action: id.current ? reload : undefined })
+        return setFailure({ text: '기다리기를 멈췄어요. 벤핏이 이미 시작한 답변은 계속 만들어질 수 있어요.', calm: true, actions: id.current ? [reload] : undefined })
       }
       const refused = sent || !(e instanceof ApiError) ? undefined : e
       if (refused?.code === 'AUTH_REQUIRED') return onSignedOut()
       const { phase, text: why, again } = afterSendError(refused)
       setPhase(phase)
-      setFailure({ text: why, action: again && (again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }) })
+      setFailure({ text: why, actions: again && [again === 'reload' ? reload : { label: '다시 보내기', run: () => void send(text, clientMessageId) }] })
     } finally {
       onTurnEnd() // 끊기거나 다른 대화로 옮겨도 서버에는 글이 남음
       for (const d of changed) void showDraft(d)
@@ -249,11 +274,13 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     lastTop.current = 0 // 보내면 위를 보고 있었어도 맨 아래로 감
     setLines((all) => {
       const last = all.at(-1)
-      const kept = failure && last ? [...all.slice(0, -1), { ...last, note: last.from === 'user' ? '답변을 받지 못했어요' : '답변이 중간에 멈췄어요' }] : all
+      const kept = failure && last && (!failure.info || last.from === 'user') ? [...all.slice(0, -1), { ...last, note: last.from === 'user' ? '답변을 받지 못했어요' : '답변이 중간에 멈췄어요' }] : all
       return [...kept, { id: clientMessageId, from: 'user', text }]
     })
     void send(text, clientMessageId)
   }
+  // 누른 버튼이 사라져도 초점을 잃지 않게 입력창으로 옮김
+  const askFrom = (text: string) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }
 
   useEffect(() => {
     left.current = false
@@ -311,6 +338,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const lastDraftOf = new Map(lines.flatMap((l) => l.drafts?.map((d) => [d, l] as const) ?? []))
   const lastChoice = new Map(lines.flatMap((l) => l.choices ?? []).map((c) => [c.purchaseRequestLineId, c]))
   const lastConsent = lines.findLast((l) => l.consent)
+  const lastAsked = lines.findLast((l) => l.asked)
   const lastHold = new Map(lines.flatMap((l) => pressable(l.holds ?? [])).map((h) => [h.target, h]))
   const locked = phase !== 'idle' || saving || settling > 0
   const draftCard = (d: string) => (
@@ -336,6 +364,15 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       />
     )
   }
+  const targetCard = (targets: Target[], stale: boolean) => (
+    <Card title="구매요청 고르기">
+      <ul className="picks">
+        {targets.map((t) => (
+          <li key={t.purchaseRequestId}><button type="button" disabled={locked || stale || !t.erpPrNo} onClick={() => askFrom(`구매요청 ${t.erpPrNo}`)}><b className="mono">{t.erpPrNo ?? 'PR 번호 없음'}</b><span>{t.itemNames.join(', ')}</span></button></li>
+        ))}
+      </ul>
+    </Card>
+  )
   const prNo = onlyPrOf(summary)
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
@@ -343,7 +380,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const title = lines.find((l) => l.from === 'user')?.text ?? (phase === 'loading' ? '' : '새 대화')
   return (
     <main className="main">
-      <header className="top">
+      <header className="top" tabIndex={-1}>
         {fresh ? today() : <h1>{title}</h1>}
         {prNo && <span className="mono">{prNo}</span>}
         {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
@@ -356,16 +393,16 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
-          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}
+          {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={askFrom} onSignedOut={onSignedOut} />}
           {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
-            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div><p><span className="sr">벤핏: </span>{l.text}</p>{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}{l.holds && pressable(l.holds).map((h) => <HoldCard key={`${h.type} ${h.target} ${h.at}`} empNo={me.empNo} action={h} newer={lastHold.get(h.target) === h ? undefined : lastHold.get(h.target)} onSignedOut={onSignedOut} />)}{l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}</div></div>)}
+            : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>{piecesOf(l.text, l.asked).map(({ text, targets }, i) => <Fragment key={i}>{(text || !i) && <p>{!i && <span className="sr">벤핏: </span>}{text}</p>}{targets && targetCard(targets, l !== lastAsked)}</Fragment>)}{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}{l.holds && pressable(l.holds).map((h) => <HoldCard key={`${h.type} ${h.target} ${h.at}`} empNo={me.empNo} action={h} newer={lastHold.get(h.target) === h ? undefined : lastHold.get(h.target)} onSignedOut={onSignedOut} />)}{l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}</div></div>)}
           {waiting && <div className="msg-ai working enter"><span className="ai-mark" aria-hidden="true" /><p><span className="shimmer">요청을 읽는 중</span></p></div>}
           {failure && (
             <div className={`msg-ai${failure.calm ? '' : ' error'}`} role={failure.calm ? 'status' : 'alert'}>
               <span className="ai-mark" aria-hidden="true" />
-              <div><p>{failure.text}</p>{failure.action && <button type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { failure.action!.run(); e.currentTarget.closest('main')!.querySelector('textarea')!.focus() }}>{failure.action.label}</button>}</div>
+              <div><p>{failure.text}</p>{failure.actions?.map((a) => <button key={a.label} type="button" className="btn btn-sec" disabled={saving} onClick={(e) => { a.run(); e.currentTarget.closest('main')!.querySelector<HTMLElement>(phase === 'closed' ? '.top' : 'textarea')!.focus() }}>{a.label}</button>)}</div>
             </div>
           )}
         </div>

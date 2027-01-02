@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { Panel } from './Panel'
 import { newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply } from './reply'
+import { QuoteView } from './QuoteView'
 import { useDownload } from './useDownload'
 
 type Props = {
@@ -104,13 +105,13 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
       </div>
       {needsReply && !readOnly && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={complete}>답변했어요</button>}
       {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
-      {!!replies?.length && <ul className="evs">{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} onGone={reread} onSignedOut={onSignedOut} />)}</ul>}
+      {!!replies?.length && <ul className="evs">{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} closed={readOnly} changes={changes} onGone={reread} onSignedOut={onSignedOut} />)}</ul>}
     </Panel>
   )
 }
 
 // 본문은 펼칠 때 불러옴(U-060)
-function ReplyItem({ reply, onGone, onSignedOut }: { reply: Reply; onGone: () => void; onSignedOut: () => void }) {
+function ReplyItem({ reply, closed, changes, onGone, onSignedOut }: { reply: Reply; closed: boolean; changes: number; onGone: () => void; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false)
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState<{ gone?: Gone }>()
@@ -147,6 +148,7 @@ function ReplyItem({ reply, onGone, onSignedOut }: { reply: Reply; onGone: () =>
           : <span className="muted">{a.blockedReason ?? '아직 열 수 없어요.'}</span>}</p>
       ))}
       {file.status}
+      {!!reply.quoteIds.length && <QuoteView quoteIds={reply.quoteIds} label={`${when} ${type}`} closed={closed} changes={changes} onGone={onGone} onSignedOut={onSignedOut} />}
       <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="muted">본문을 불러오고 있어요.</p>}

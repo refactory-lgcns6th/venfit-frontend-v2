@@ -7,6 +7,7 @@ export type Reply = {
   receivedAt: string
   isLate: boolean
   afterHandoff: boolean
+  quoteIds: string[]
   attachments: Attachment[]
 }
 // U-060

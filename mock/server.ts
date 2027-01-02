@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { answerMail, draftOf } from './mail.ts'
 import { answerQuotes, sentOf } from './quotes.ts'
 
 const users = {
@@ -13,7 +14,7 @@ const users = {
   norole: { empNo: 'E9001', displayName: '김새봄', roles: [], erpScopes: [] },
 }
 const me = users[(process.env.MOCK_USER ?? 'buyer') as keyof typeof users]
-const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_VALID_QUOTE: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 429, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, REASON_REQUIRED: 422, ALREADY_SELECTED: 409, BUYER_HOLD: 409, ERP_NOT_READY: 409, ALREADY_COMPLETED: 409, EVIDENCE_REQUIRED: 422 }
+const status: Record<string, number> = { VERSION_MISMATCH: 409, DRAFT_NOT_EDITABLE: 409, LAST_LINE: 409, ALREADY_REGISTERED: 409, ITEM_AMBIGUOUS: 422, ERP_FORBIDDEN: 403, AUTH_REQUIRED: 401, FORBIDDEN: 403, NETWORK_NOT_ALLOWED: 403, NOT_FOUND: 404, VALIDATION_FAILED: 422, ERP_UNAVAILABLE: 503, SESSION_READ_ONLY: 409, RETENTION_EXPIRED: 410, USAGE_LIMIT_REACHED: 429, LINE_CLOSED: 409, RFQ_ALREADY_SENT: 409, VENDOR_NOT_ELIGIBLE: 422, FALLBACK_ACK_REQUIRED: 409, NO_VALID_QUOTE: 409, NO_TARGET_SELECTED: 422, RECOMMENDATION_IN_PROGRESS: 409, METADATA_LIMIT_REACHED: 429, REVIEW_VERSION_STALE: 409, NEGOTIATION_NOT_CLOSED: 409, REASON_REQUIRED: 422, BUYER_HOLD: 409, ALREADY_SENT: 409, ERP_NOT_READY: 409, RECIPIENT_NOT_ALLOWED: 422, ALREADY_SELECTED: 409, ALREADY_COMPLETED: 409, EVIDENCE_REQUIRED: 422 }
 
 type Message = { chatMessageId: string; turnId: string; role: 'USER' | 'ASSISTANT'; content: string; refs: null; createdAt: string }
 const chats = new Map<string, Message[]>()
@@ -74,14 +75,14 @@ const runOf = (n: number) => {
 const searched = new Set<number>()
 const acked = new Map<number, string>() // 대체 모델의 추천을 재확인한 시각
 const targets = new Map<number, Set<number>>([[1003, new Set([1, 9])]]) // 고른 업체. PR-2026-1003은 표에 없는 업체도 골라져 있음
-const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
-const heldAt = new Map<number, number>([[1019, Date.now()]]) // 보류한 품목과 시각. 작업의 시계가 멈춤
+const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-26T05:30:00Z' }], [1013, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }], [1032, { closedReason: 'LINE_DELETED', closedAt: '2026-12-27T00:10:00Z' }]]) // ERP에서 삭제돼 끝난 품목
+const heldAt = new Map<number, number>([[1019, Date.now()], [1031, Date.now()]]) // 보류한 품목과 시각. 작업의 시계가 멈춤
 const clock = (n: number) => heldAt.get(n) ?? Date.now()
 // 견적요청. made는 초안을 만든 업체와 상태임. 납품 장소에 '거절', '중단', '유실', '삭제'를 쓰면 그 상황을 흉내 냄
 type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : []), readyAt: 0, ids: [] }
+  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : []), readyAt: 0, ids: [] }
   rfqs.set(n, rfq)
   if (rfq.ids.length && clock(n) >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -92,6 +93,8 @@ const rfqOf = (n: number) => {
   }
   return rfq
 }
+const nameOf = (id: number) => runOf(1002)!.vendors.find((v) => v.vendorId === id)?.vendorName as string ?? '성진볼트'
+const workOf = (n: number) => ({ ...rfqOf(n), n, nameOf, closed: closed.has(n), held: heldAt.has(n) })
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 업체는 접수할 때 나오고 작업은 5초 걸림
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
 // U-044도 새 실행이라 같은 목록에 둠. 문구에 '실패'가 있으면 끝까지 하지 못하고, '모호'가 있으면 모든 업체에서 판단하지 못함. 나머지 조건은 첫째 업체만 맞지 않음
@@ -523,10 +526,9 @@ createServer(async (req, res) => {
     if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     if (n === 1015 && !lineReads++) return fail('ERP_UNAVAILABLE', '품목 상세를 불러오지 못했습니다.')
     const rfq = rfqOf(n)
-    const names = new Map(runOf(1002)!.vendors.map((v) => [v.vendorId, v.vendorName as string]))
     const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
     if (late) rfq.late = true
-    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: names.get(vendorId) ?? '성진볼트', status: state, drafts: state === 'SELECTED' ? [] : [{ draftId: `d-${n}-${vendorId}`, kind: 'RFQ_MAIL', status: state === 'DRAFT_APPROVAL_WAIT' ? 'APPROVAL_WAIT' : 'DONE', sentAt: state === 'DRAFT_APPROVAL_WAIT' ? null : '2026-12-27T02:00:00Z' }] }))
+    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, drafts: state === 'SELECTED' ? [] : [draftOf(workOf(n), vendorId)] }))
     return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
   }
 
@@ -558,6 +560,13 @@ createServer(async (req, res) => {
     rfq.stopped = conditions?.deliveryPlace?.includes('중단')
     console.log(`견적요청 접수 ${n}`)
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
+  }
+
+  if (/^\/api\/v1\/(executions$|mail-|draft-versions\/)/.test(url.pathname)) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (await answerMail(req, res, url, { json, fail, workOf })) return
   }
 
   // U-043, U-044, U-045

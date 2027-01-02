@@ -6,6 +6,7 @@ import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { rejectedOf, underway, written, type Rfq } from './rfq'
+import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
 import { useTask, type Stuck } from './useTask'
@@ -384,6 +385,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
+    <RfqCard empNo={empNo} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onSignedOut={onSignedOut} />
     {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )

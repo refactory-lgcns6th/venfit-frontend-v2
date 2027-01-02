@@ -192,6 +192,7 @@ button.todo-row:hover { background: var(--bg); }
 .card-head { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px 10px; }
 .card-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .card-head .meta { font-size: 13px; color: var(--muted); }
+.card-head .end { margin-left: auto; font-size: 13px; }
 .card-body { padding: 0 18px 16px; font-size: 14px; }
 .card-body:empty { padding: 0; }
 .card :is(.card-body, .card-note, .card-foot) p { padding: 0; }
@@ -319,6 +320,13 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .picks button > span { font-size: 13px; color: var(--muted); }
 .lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .lines b { font-weight: 600; }
+
+/* 메일 */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack .field { flex: none; }
+.doc { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.doc p { white-space: pre-line; }
+.doc p + p { margin-top: 10px; }
 
 /* 상세 패널 */
 .panel { display: flex; flex-direction: column; width: 384px; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); animation: slide 320ms var(--ease) backwards; }

@@ -28,6 +28,8 @@ const quotes = new Map([
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
   quote('q-6', 1, { mailMessageId: 'm-9', rfqVendorId: 'rv-3', relation: 'ORIGINAL', status: 'INCOMPLETE', sourceDocId: null, sourceCandidates: [], finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, leadTimeBasis: null, deliveryDate: '2027-01-08', moq: null, paymentTerms: null, missingFields: ['finalAmount'] }),
 ])
+// 협상을 시작할 때 봄. 협상을 시작하면 선정하지 않은 검토판은 쓰지 않음
+export const latestOf = (n: number) => ({ comparisonId: comparisons.get(n)?.at(-1)?.quoteComparisonId as string | undefined, selected: reviews.get(n)?.at(-1)?.status === 'CONFIRMED' })
 // 입고일은 주말만 빼고 셈. 비교표는 품목마다 만든 순서대로 쌓임
 const comparisons = new Map<number, Record<string, any>[]>([[1013, []]])
 const compare = (n: number, made: Map<number, string>, names: Map<number, string>, assumedOrderDate: string) => {
@@ -39,7 +41,7 @@ const compare = (n: number, made: Map<number, string>, names: Map<number, string
   const requestedDeliveryDate = '2027-01-15'
   const rows = [...made].map(([vendorId, state]) => {
     const q = given[vendorId]
-    const row = { quoteComparisonRowId: randomUUID(), rfqVendorId: `rv-${vendorId}`, vendorName: names.get(vendorId) }
+    const row = { quoteComparisonRowId: randomUUID(), rfqVendorId: `rv-${n}-${vendorId}`, vendorName: names.get(vendorId) }
     if (!q) return { ...row, inclusion: state === 'REPLIED_NO_QUOTE' ? 'HOLD' : 'NO_REPLY', inclusionReason: state === 'REPLIED_NO_QUOTE' ? '견적 없는 회신' : null, leadTimeKind: 'UNKNOWN' }
     const kind = q.deliveryDate ? 'FIXED_DATE' : q.leadTimeDays != null ? q.leadTimeBasis : 'UNKNOWN'
     const at = new Date(`${assumedOrderDate}T00:00:00Z`)
@@ -215,7 +217,7 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     if (n === 1013 && !reviews.has(n)) {
       const review = rankOf(n, compare(n, made, names, '2026-12-24'), '')
       review.status = 'CONFIRMED'
-      review.selection = { rfqVendorId: 'rv-1', quoteId: 'q-3', reason: '납기와 품질을 함께 봄', selectedBy: 'E2001', selectedAt: '2026-12-26T06:00:00Z' }
+      review.selection = { rfqVendorId: 'rv-1013-1', quoteId: 'q-3', reason: '납기와 품질을 함께 봄', selectedBy: 'E2001', selectedAt: '2026-12-26T06:00:00Z' }
       sendToErp(n, review, '2026-12-26T06:00:00Z', '')
     }
     await wait(500)
@@ -229,7 +231,7 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
       else if (!req.headers['idempotency-key']) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
       else if (closed) fail('LINE_CLOSED', '끝난 업무입니다.')
       else if (basis?.quoteComparisonId !== basisQuoteComparisonId) fail('REVIEW_VERSION_STALE', '최신 비교표가 아닙니다. 비교표를 다시 확인해 주세요.')
-      else if (why.includes('협상')) fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
+      else if (why.includes('협상') || [...made.values()].includes('NEGOTIATING')) fail('NEGOTIATION_NOT_CLOSED', '협상이 진행 중인 업체가 있어 최종 검토판을 만들 수 없습니다.')
       else if (!why && basis!.rows.some((r: any) => !r.quoteId)) fail('REASON_REQUIRED', '회신 기한 전 견적을 받지 못한 업체가 있어 조기 진행 사유가 필요합니다.')
       else json(200, { data: last?.basis === basisQuoteComparisonId && (last.earlyDecision?.reason ?? '') === why ? last : rankOf(n, basis!, why) })
       return true

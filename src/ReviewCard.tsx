@@ -15,6 +15,7 @@ type Props = {
   selected?: string // 방금 업체를 선정한 결과
   ready: boolean // 유효한 견적이 있음
   missing: boolean // 견적을 받지 못한 업체가 있음
+  talking: string // 협상 중인 업체. 협상을 시작하면 서버가 앞 검토판을 쓰지 않음
   waiting: boolean // 비교표를 다시 계산하는 중
   why?: string // 비교표를 다시 계산한 까닭. 위로 올라가지 않아도 보이게 여기에도 둠
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
@@ -29,7 +30,7 @@ type Props = {
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready, missing, waiting, why, reason, onReason, onStay, onGone, onRefused, onSending, onSelected, onSignedOut }: Props) {
+export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready, missing, talking, waiting, why, reason, onReason, onStay, onGone, onRefused, onSending, onSelected, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -70,9 +71,9 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
     setReview(undefined)
     setError(undefined)
     if (!missing || !ready) setAsks(false) // 견적이 다 들어왔으면 이유가 필요 없고, 유효한 견적이 없으면 쓸 칸이 없음
-  }, [comparisonId])
+  }, [comparisonId, talking])
 
-  useEffect(() => () => making.current?.abort(), [waiting]) // 비교표를 다시 계산하거나 카드가 사라지면 앞선 요청의 결과를 쓰지 않음
+  useEffect(() => () => making.current?.abort(), [waiting, talking]) // 비교표를 다시 계산하거나 협상을 시작하거나 카드가 사라지면 앞선 요청의 결과를 쓰지 않음
 
   const make = async () => {
     const { signal } = (making.current = new AbortController())

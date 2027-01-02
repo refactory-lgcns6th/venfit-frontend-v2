@@ -25,7 +25,7 @@ const REFUSED: Record<string, string> = {
   NOT_POST_HANDOFF: '이미 ERP에 보냈거나 더 새로운 견적이 있어 저장하지 않았어요. 지금 표시된 결과를 확인해 주세요.',
   TRANSFER_IN_PROGRESS: '끝나지 않은 전송이 있어 저장하지 않았어요. 진행 중인 전송을 먼저 확인해 주세요.',
   NO_VALID_QUOTE: '금액과 납기가 확인된 최신 견적이 아니라 저장하지 않았어요. 회신에서 견적 내용을 먼저 확인해 주세요.',
-  VENDOR_NOT_REGISTERED: 'ERP 거래처로 등록된 것을 확인하지 못해 저장하지 않았어요. 등록했으면 잠시 뒤 다시 시도해 주세요.',
+  VENDOR_NOT_REGISTERED: 'ERP 거래처로 등록된 것을 확인하지 못해 저장하지 않았어요. 이미 등록했으면 첫 화면의 "확인할 ERP 대응"에 이 업체가 있는지 봐 주세요.',
   ERP_NOT_READY: 'ERP가 지금 이 견적을 받을 수 없는 상태라 저장하지 않았어요.',
   ERP_UNAVAILABLE: 'ERP에 연결하지 못해 저장하지 않았어요. 잠시 뒤 다시 시도해 주세요.',
   LINE_CLOSED: '끝난 업무라 저장하지 않았어요.',

@@ -32,7 +32,7 @@ export function Composer({ initial, suggestions, working, blocked, onType, onSen
     el.setSelectionRange(text.length, text.length) // 되살린 글 끝에서 이어 씀
     el.scrollTop = el.scrollHeight
     const at = document.activeElement
-    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn, .brand')) el.focus()
+    if (!at?.closest('.side') || at.closest('[aria-current], .new-btn:not(.alert-btn), .brand')) el.focus()
   }, [])
 
   const change = (value: string) => { setText(value); setDismissed(false); onType(value) }

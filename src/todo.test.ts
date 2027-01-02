@@ -61,5 +61,6 @@ test('할 일 없음, 일부 실패, 전체 실패를 나눠 안내함', () => {
   assert.equal(note({ partial: true, missed: missedOf([]) }), '일부를 불러오지 못했어요. 빠진 것이 있을 수 있어요.')
   assert.equal(note({ error: '오류 문구', partial: true, count: 2 }), '불러오지 못했어요. 오류 문구')
   assert.equal(note({ busy: true }), '불러오는 중이에요.')
-  assert.deepEqual([note({ count: 2 }), note({ busy: true, count: 2 })], [undefined, undefined])
+  assert.equal(note({ busy: true, partial: true, count: 2 }), '불러오는 중이에요.')
+  assert.equal(note({ count: 2 }), undefined)
 })

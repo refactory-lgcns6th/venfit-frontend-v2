@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import type { Me, Role } from './api'
 import { IconPlus } from './Icons'
 import logo from './assets/logo.svg'
@@ -19,11 +19,16 @@ function ModeSwitch() {
 }
 
 export function Shell({ me, onNewChat, alerts, list, foot, onLogout, error, children }: { me: Me; onNewChat?: () => void; alerts?: ReactNode; list?: ReactNode; foot?: ReactNode; onLogout: () => void; error?: string; children: ReactNode }) {
+  const goHome = (e: MouseEvent) => { // 페이지를 새로 열면 결과를 모르는 요청의 안내와 키가 사라짐
+    if (!onNewChat || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    onNewChat()
+  }
   // 누르면 버튼 자리가 바뀌므로, 더블클릭의 두 번째가 그 자리로 온 다른 버튼을 누르지 않게 함
   return (
     <div className="app" onClickCapture={(e) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation() } }}>
       <nav className="side" aria-label="벤핏">
-        <a className="brand" href="/" aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
+        <a className="brand" href="/" onClick={goHome} aria-label="벤핏 첫 화면으로"><img className="brand-icon" src={logo} alt="" />Ven:Fit</a>
         {onNewChat && <button type="button" className="new-btn" onClick={onNewChat}><IconPlus /> 새 구매요청</button>}
         {alerts}
         {list ?? <div className="side-scroll" />}

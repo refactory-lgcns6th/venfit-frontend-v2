@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basisOf, changesOf, editOf, goalOf, olderOf, proposedOf, rebased, rejectedOf, rowsOf, standingOf, type Target } from './nego.ts'
+import { basisOf, changesOf, editOf, goalOf, mailOf, olderOf, proposedOf, rebased, rejectedOf, rowsOf, standingOf, type Target } from './nego.ts'
 
 const target: Target = {
   draftVersionId: 'v2', versionNo: 2, payloadHash: 'h', isFallbackModel: false, status: 'APPROVAL_WAIT', targetAmount: '176000.00', targetDeliveryDate: '2027-01-08', targetLeadDays: null,
@@ -54,4 +54,11 @@ test('고치는 동안 목표가 바뀌면 손대지 않은 칸만 새 값으로
 test('요청이 전해졌는지 모르면 다시 확인하게 함', () => {
   assert.equal(rejectedOf({ code: 'NETWORK', message: '' }).lost, true)
   assert.equal(rejectedOf({ code: 'NO_VALID_QUOTE', message: '' }).lost, undefined)
+})
+
+test('승인을 기다리거나 보내는 중인 협상 메일이 있으면 새로 만들지 않음', () => {
+  for (const status of [undefined, 'CLOSED', 'WRITING', 'DONE']) assert.ok(mailOf(status).make)
+  for (const status of ['APPROVAL_WAIT', 'LEGAL_REVIEW', 'ACK_WAIT', 'EXECUTING']) assert.equal(mailOf(status).make, undefined)
+  assert.match(mailOf('DONE').text!, /보냈어요/)
+  assert.match(mailOf('EXECUTING').text!, /발송 결과/)
 })

@@ -1,5 +1,5 @@
 // 메일의 가짜 응답. 업체의 상태는 server.ts의 견적요청(made)을 읽고 고침
-// 메일 제목에 '실패', '지연', '유실', 'ERP 대기', '종결', '충돌'을 쓰면 그 상황을 흉내 냄
+// 메일 제목에 '실패', '지연', '유실', 'ERP 대기', '종결', '충돌', '목표 변경'을 쓰면 그 상황을 흉내 냄
 // 재문의(U-074)에서 최소 주문을 물으면 초안을 끝까지 쓰지 못하고, 결제 조건을 물으면 횟수를 다 쓴 것으로 보고, 견적번호를 물으면 처음 접수할 때 응답이 없음
 // 결과를 직접 정할 때(U-148) 근거에 '장애', '나감', '남음', '유실'을 쓰면 ERP 조회 실패, 나간 것이 확인됨, 보내기 전인 메일이 남음, 저장한 뒤 응답이 없음을 흉내 냄
 // 둘째 업체는 받는 사람을 buyer2@example.com으로 고쳐야 보낼 수 있고, 셋째 업체의 초안은 대체 모델이 씀
@@ -9,11 +9,11 @@ import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { reasonOf } from './hold.ts'
 
-type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean; now: number }
+export type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean; now: number }
 type Send = { executionId: string; requestKey: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
-type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: { approvalId: string; versionNo: number }[]; acked?: string; sends: Send[]; clashed?: boolean; ask?: string /* 재문의 메일의 상태. 견적요청 메일의 상태는 업체의 상태를 따름 */ }
+type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: { approvalId: string; versionNo: number }[]; acked?: string; sends: Send[]; clashed?: boolean; kind?: 'NEGOTIATION_MAIL'; ask?: string /* 재문의나 협상 메일의 상태. 견적요청 메일의 상태는 업체의 상태를 따름 */ }
 
-const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를 붙임
+const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를, 협상은 -n과 차례를 붙임
 const checked = new Set<string>()
 const resolved = new Map<string, unknown>() // 직접 정한 요청 키 → 결과
 const approved = new Map<string, string>() // 승인의 요청 키 → 발송
@@ -36,20 +36,21 @@ const mailOf = (work: Work, vendorId: number) => {
 }
 const stateOf = (work: Work, mail: Mail) => !mail.ask ? work.made.get(mail.vendorId)! : work.closed && mail.ask !== 'REPLY_WAIT' ? 'ENDED' : mail.ask
 const move = (work: Work, mail: Mail, state: string) => void (mail.ask ? mail.ask = state : work.made.set(mail.vendorId, state))
-const statusOf = (state: string, mail: Mail) => state === 'WRITING' ? state : state === 'ENDED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
+const statusOf = (state: string, mail: Mail) => state === 'WRITING' || state === 'SUPERSEDED' ? state : state === 'ENDED' || state === 'CLOSED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
 const checkOf = ({ vendorId, to }: Mail) => vendorId === 2 && to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
 
-// U-074로 접수한 초안 쓰기. 다시 만들면 아직 보내지 않은 초안을 고쳐 씀
+// U-074나 U-078로 접수한 초안 쓰기. 다시 만들면 아직 보내지 않은 초안을 고쳐 씀
 export const askJobs: { n: number; key: string; taskRunId: string; draftId: string; fields: string[]; readyAt: number; stopped: boolean; done?: true }[] = []
 const settle = (work: Work) => {
   for (const job of askJobs) {
     if (job.n !== work.n || job.done || job.stopped || work.now < job.readyAt) continue
     job.done = true
     const mail = mails.get(job.draftId)!
+    if (mail.ask !== 'WRITING') continue // 그사이 목표가 바뀌어 닫힘
     Object.assign(mail, { ask: 'DRAFT_APPROVAL_WAIT', versionNo: mail.versionNo + 1, body: `${work.nameOf(mail.vendorId)} 담당자님, 안녕하세요.\n\n보내 주신 견적에서 아래 내용을 확인 부탁드립니다.\n\n${job.fields.map((f) => `- ${f}`).join('\n')}\n\n감사합니다.` })
   }
 }
-const asksOf = (n: number, vendorId: number) => [...mails].filter(([, m]) => m.ask && m.n === n && m.vendorId === vendorId)
+const asksOf = (n: number, vendorId: number, kind?: string) => [...mails].filter(([, m]) => m.ask && m.kind === kind && m.n === n && m.vendorId === vendorId)
 export const askAgain = (work: Work, vendorId: number, key: string, fields: string[]) => {
   settle(work)
   const old = askJobs.find((j) => j.key === key)
@@ -66,12 +67,30 @@ export const askAgain = (work: Work, vendorId: number, key: string, fields: stri
   return job
 }
 
+// U-078
+export const writeNego = (work: Work, vendorId: number, key: string) => {
+  settle(work)
+  const old = asksOf(work.n, vendorId, 'NEGOTIATION_MAIL')
+  if (old.at(-1)?.[1].ask === 'SEND_RESULT_WAIT') return 'ALREADY_SENT'
+  if (old.filter(([, m]) => m.ask === 'REPLY_WAIT').length >= 3) return 'SEND_LIMIT_REACHED'
+  const open = old.find(([, m]) => !['REPLY_WAIT', 'CLOSED', 'SUPERSEDED'].includes(m.ask!))
+  const draftId = open?.[0] ?? `d-${work.n}-${vendorId}-n${old.length + 1}`
+  if (open) open[1].ask = 'WRITING'
+  else mails.set(draftId, { n: work.n, vendorId, versionNo: 0, to: [`sales${vendorId}@example.com`], subject: '[협상 요청] 글라스 리프트 핀 100개', body: '', sends: [], kind: 'NEGOTIATION_MAIL', ask: 'WRITING' })
+  const job = { n: work.n, key, taskRunId: randomUUID() as string, draftId, fields: ['납기와 금액을 조정할 수 있는지 회신해 주세요.'], readyAt: work.now + 3000, stopped: false }
+  askJobs.push(job)
+  return job
+}
+export const negoSending = (n: number, vendorId: number) => asksOf(n, vendorId, 'NEGOTIATION_MAIL').some(([, m]) => m.ask === 'SEND_RESULT_WAIT')
+// 협상을 끝내면 보내지 않은 협상 메일을 닫고, 목표를 고치면 바뀐 것으로 둠
+export const closeNego = (n: number, vendorId: number, as = 'CLOSED') => { for (const [, m] of asksOf(n, vendorId, 'NEGOTIATION_MAIL')) if (m.ask !== 'REPLY_WAIT' && m.ask !== 'CLOSED') m.ask = as }
+
 // U-022의 drafts
 export const draftsOf = (work: Work, vendorId: number) => {
   settle(work)
-  return [[`d-${work.n}-${vendorId}`, mailOf(work, vendorId)] as const, ...asksOf(work.n, vendorId)].map(([draftId, mail]) => {
+  return [[`d-${work.n}-${vendorId}`, mailOf(work, vendorId)] as const, ...asksOf(work.n, vendorId), ...asksOf(work.n, vendorId, 'NEGOTIATION_MAIL')].map(([draftId, mail]) => {
     const status = statusOf(stateOf(work, mail), mail)
-    return { draftId, kind: mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL', status, sentAt: status === 'DONE' ? mail.sends[0].startedAt : null }
+    return { draftId, kind: mail.kind ?? (mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL'), status, sentAt: status === 'DONE' ? mail.sends[0].startedAt : null }
   })
 }
 
@@ -124,18 +143,18 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { status: last.status, result: null, lastCheckedAt: new Date().toISOString() } }), true
   }
 
-  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-a\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge)?$/)
+  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-[an]\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge)?$/)
   if (!draft) return false
   await wait(300)
   const [, draftId, n, id, action] = draft
   const [work, vendorId] = [workOf(Number(n)), Number(id)]
   settle(work)
-  const mail = draftId.includes('-a') ? mails.get(draftId) : work.made.has(vendorId) ? mailOf(work, vendorId) : undefined
+  const mail = /-[an]\d+$/.test(draftId) ? mails.get(draftId) : work.made.has(vendorId) ? mailOf(work, vendorId) : undefined
   if (!mail) return fail('NOT_FOUND', '메일 초안을 찾을 수 없습니다.'), true
   const state = stateOf(work, mail)
   const hash = () => `${draftId}-h${mail.versionNo}`
   if (req.method === 'GET') return json(200, { data: {
-    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL', rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: mail.body ? hash() : null, to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
+    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: mail.kind ?? (mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL'), rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: mail.body ? hash() : null, to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
     holdReason: reasonOf(work.n), needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
     approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ?? []).map((r) => ({ approvalId: r.approvalId, decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${r.versionNo}` }))],
   } }), true
@@ -162,6 +181,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { fallbackAckAt: mail.acked } }), true
   }
   if (work.closed) return fail('LINE_CLOSED', '끝난 업무입니다.'), true
+  if (mail.subject.includes('목표 변경')) return mail.ask = 'SUPERSEDED', fail('TARGET_NOT_APPROVED', '승인된 최신 협상 목표가 아닙니다.'), true
   if (work.held) return fail('BUYER_HOLD', '보류 중입니다.'), true
   if (vendorId === 3 && !mail.acked) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 쓴 메일입니다. 먼저 확인해 주세요.'), true
   if (checkOf(mail) !== 'MATCHED') return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.'), true

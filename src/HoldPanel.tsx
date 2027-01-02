@@ -38,7 +38,8 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
       const line = { target: lineId, scope: 'LINE' } as const, whole = { target: requestId, scope: 'PR' } as const
       // 이 탭에서 처리했으면 그 뒤에 다른 곳에서 바꿨는지도 기록에서 봄
       const own = [ownRecord(line), ownRecord(whole)] as const
-      const records = detail.onHold || own.some(Boolean) ? await readHolds(requestId, lineId, signal) : []
+      const unknown = [line, whole].some((s) => (['HOLD', 'RESUME'] as const).some((type) => jobOf({ ...s, type })?.state === 'unsure'))
+      const records = detail.onHold || unknown || own.some(Boolean) ? await readHolds(requestId, lineId, signal) : []
       const held = [!!heldBy(records, lineId, own[0]), !!heldBy(records, undefined, own[1])] as [boolean, boolean]
       if (detail.onHold && !held.some(Boolean) && !own.some(Boolean)) throw new ApiError('UNKNOWN', '') // 읽는 사이 바뀜
       return { requestId, records, held }
@@ -51,8 +52,8 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
         setGone(undefined)
         setState('done')
         if (!now.held) return
-        settleHold(me.empNo, { target: lineId, scope: 'LINE' }, now.held[0])
-        settleHold(me.empNo, { target: now.requestId, scope: 'PR' }, now.held[1])
+        settleHold(me.empNo, { target: lineId, scope: 'LINE' }, now.held[0], now.records)
+        settleHold(me.empNo, { target: now.requestId, scope: 'PR' }, now.held[1], now.records)
       },
       (e: ApiError) => {
         if (signal.aborted) return
@@ -76,9 +77,12 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
   const part = (s: HoldTarget, held: HoldRecord | undefined, blocked?: string) => {
     const type = held ? 'RESUME' : 'HOLD'
     const last = lastJob(s)
-    const job = last?.record && (last.record.kind === 'HOLD') !== !!held ? undefined : last // 그 뒤에 다른 곳에서 바뀌었으면 지난 결과를 보이지 않음
+    const lastType = jobOf({ ...s, type: 'HOLD' }) === last ? 'HOLD' : 'RESUME'
+    // 그 뒤에 다른 곳에서 바뀌었으면 지난 결과를 보이지 않음. 방금 누른 것이 앞서 보낸 일이었으면 그렇다고 알림
+    const turned = !!last?.record && (lastType === 'HOLD') !== !!held
+    const job = !turned ? last : last.late ? { ...last, text: `앞서 보낸 ${lastType === 'HOLD' ? '보류' : '재개'}는 처리됐지만 그 뒤에 ${held ? '보류' : '재개'}됐어요.` } : undefined
     const mine = jobOf({ ...s, type })
-    const open = asking[s.scope] === type || busy(s) || mine?.state === 'unsure' || (mine?.state === 'failed' && !mine.seen)
+    const open = asking[s.scope] === type || mine?.state === 'saving' || mine?.state === 'unsure' || (mine?.state === 'failed' && !mine.seen)
     return (
       <section className="panel-part" tabIndex={-1} aria-label={nameOf(s.scope)}>
         <h3 className="panel-sec">{nameOf(s.scope)}</h3>
@@ -88,12 +92,12 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
             <p className="muted">{held.actorKind === 'USER' && held.actor === me.empNo ? me.displayName : held.actor ? `사번 ${held.actor}` : '담당자'} · {momentOf(held.createdAt)}</p>
           </div>
         ) : <p className="muted">{blocked ?? '보류하지 않았어요.'}</p>}
-        <HoldStatus job={job} type={jobOf({ ...s, type: 'HOLD' }) === last ? 'HOLD' : 'RESUME'} />
+        <HoldStatus job={job} type={lastType} />
         {open ? <HoldForm key={type} empNo={me.empNo} action={{ ...s, type }} autoFocus={asking[s.scope] === type} onPress={() => {
           (document.activeElement?.closest('.panel-part') as HTMLElement | null)?.focus({ preventScroll: true })
           setAsking((all) => ({ ...all, [s.scope]: undefined }))
         }} onSignedOut={onSignedOut} />
-          : (held || !blocked) && <button type="button" className="btn btn-sec" onClick={() => setAsking((all) => ({ ...all, [s.scope]: type }))}>{nameOf(s.scope)} {held ? '재개하기' : '보류하기'}</button>}
+          : (held || !blocked) && !busy(s) && <button type="button" className="btn btn-sec" onClick={() => setAsking((all) => ({ ...all, [s.scope]: type }))}>{nameOf(s.scope)} {held ? '재개하기' : '보류하기'}</button>}
       </section>
     )
   }

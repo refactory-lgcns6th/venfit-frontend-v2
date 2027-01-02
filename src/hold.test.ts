@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyHold, busy, doneOf, heldBy, hideShown, holdsEnded, isHold, jobOf, lastJob, ownRecord, pathOf, pressable, readHolds, settleHold, type HoldAction, type HoldRecord } from './hold.ts'
+import { applyHold, busy, doneOf, heldBy, hideShown, holdsEnded, isHold, jobFor, jobOf, lastJob, ownRecord, pathOf, pressable, readHolds, settleHold, type HoldAction, type HoldRecord } from './hold.ts'
 
 const record = (kind: string, minute: number, purchaseRequestLineId?: string): HoldRecord => ({ kind, purchaseRequestLineId, createdAt: `2027-01-02T01:0${minute}:00Z`, actorKind: 'USER', actor: 'E2001', detail: { reason: `사유 ${minute}` } })
 
@@ -110,10 +110,47 @@ test('결과를 모르던 일은 조회에서 확인되면 끝냄', async (t) =>
   const a: HoldAction = { type: 'RESUME', target: 'settle', scope: 'LINE' }
   serve(t, [lost])
   await applyHold('E1', a, '끝', () => {})
-  settleHold('E1', a, true)
+  settleHold('E1', a, true, [])
   assert.equal(jobOf(a)?.state, 'unsure')
-  settleHold('E1', a, false)
+  settleHold('E1', a, false, [])
   assert.match(jobOf(a)!.text!, /재개했어요.*카드에서 확인/)
+})
+
+test('반대로 바뀐 뒤에는 결과를 모르던 옛 요청을 다시 보내지 않음', async (t) => {
+  for (const type of ['HOLD', 'RESUME'] as const) {
+    const a: HoldAction = { type, target: `turn ${type}`, scope: 'LINE' }
+    const sent = serve(t, [lost, () => ok({}), () => ok({})])
+    await applyHold('E1', a, '처음', () => {})
+    await applyHold('E1', { ...a, type: type === 'HOLD' ? 'RESUME' : 'HOLD' }, '반대', () => {})
+    await applyHold('E1', a, '다시', () => {})
+    assert.deepEqual(sent.map((s) => s.reason), ['처음', '반대', '다시'])
+    assert.equal(new Set(sent.map((s) => s.key)).size, 3)
+    assert.equal(jobOf(a)?.late, undefined)
+  }
+  // 다른 곳에서 반대로 바꿨으면 처음 결과를 받고, 지금 상태와 다를 수 있다고 알림
+  const b: HoldAction = { type: 'HOLD', target: 'elsewhere', scope: 'LINE' }
+  const sent = serve(t, [lost, () => ok({})])
+  await applyHold('E1', b, '예산', () => {})
+  settleHold('E1', b, false, [record('HOLD', 1, 'elsewhere')])
+  assert.equal(jobOf(b)?.state, 'unsure')
+  await applyHold('E1', b, '예산', () => {})
+  assert.equal(jobOf(b)?.late, true)
+  assert.equal(sent[0].key, sent[1].key)
+})
+
+test('처리하는 동안 새 카드가 나와도 실패와 결과를 보임', async (t) => {
+  const at = Date.now()
+  const a: HoldAction = { type: 'HOLD', target: 'cards', scope: 'LINE', at: at - 1000 }
+  const same = { ...a, at: at - 500 }, other: HoldAction = { ...same, type: 'RESUME' }
+  serve(t, [() => refuse(503, 'ERP_UNAVAILABLE'), () => ok({})])
+  await applyHold('E1', a, '예산', () => {})
+  assert.equal(jobFor(same)?.state, 'failed')
+  assert.equal(jobFor(a, same), undefined) // 같은 일의 새 카드가 보임
+  assert.equal(jobFor(a, other)?.state, 'failed')
+  await applyHold('E1', a, '예산', () => {})
+  assert.equal(jobFor(same)?.state, 'done')
+  assert.equal(jobFor(a, same)?.state, 'done')
+  assert.equal(jobFor({ ...a, at: Date.now() + 1000 }), undefined) // 끝난 뒤에 부탁한 카드
 })
 
 test('로그인이 풀리면 알리고 쓰던 사유를 남김', async (t) => {

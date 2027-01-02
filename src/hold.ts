@@ -28,11 +28,13 @@ export const doneOf = ({ type, scope }: HoldAction, reapprovals = 0) =>
 // 누른 일마다 하나. 패널이나 대화를 떠나도 진행과 결과를 잃지 않게 화면 밖에 둠
 export type HoldJob = {
   state: 'saving' | 'unsure' | 'failed' | 'done' // unsure: 서버가 받았는지 모름
-  at: number
+  at: number // 누른 때
+  endedAt?: number
   reason: string
   key: string // 결과를 모르면 같은 사유와 키로 다시 보내 한 번만 처리되게 함
   text?: string
   record?: HoldRecord
+  late?: true // 앞서 보낸 일의 결과를 뒤늦게 확인함. 그 뒤에 다른 곳에서 반대로 바꿨을 수 있음
   shown?: true // 패널에 결과가 보였음
   seen?: true // 패널을 다시 열면 보이지 않음
 }
@@ -41,7 +43,7 @@ const watchers = new Set<() => void>()
 let changes = 0
 let ended = 0
 const put = (path: string, job: HoldJob) => {
-  jobs.set(path, job)
+  jobs.set(path, job.state === 'saving' ? job : { ...job, endedAt: Date.now() })
   changes++
   if (job.state !== 'saving') ended++
   for (const f of watchers) f()
@@ -52,6 +54,12 @@ export const holdsEnded = () => ended // 결과가 나올 때마다 늘어남. �
 
 export const jobOf = (action: HoldAction) => jobs.get(pathOf(action, action.type))
 const both = (s: HoldTarget) => (['HOLD', 'RESUME'] as const).map((type) => jobOf({ ...s, type }))
+// 채팅 카드에 보일 일. 부탁하기 전에 끝난 일은 그 카드의 결과가 아님. 같은 일의 새 카드(newer)가 나오면 끝나지 않은 일은 새 카드에만 보임
+export function jobFor(action: HoldAction, newer?: HoldAction) {
+  const job = jobOf(action)
+  if (!job || (job.state !== 'saving' && job.state !== 'unsure' && job.endedAt! < action.at!)) return
+  return newer?.type === action.type && job.state !== 'done' ? undefined : job
+}
 export const busy = (s: HoldTarget) => both(s).some((j) => j?.state === 'saving')
 // 패널에 보일 마지막 일
 export const lastJob = (s: HoldTarget) => both(s).filter((j) => !!j && !j.seen).sort((a, b) => b!.at - a!.at)[0]
@@ -73,7 +81,10 @@ export async function applyHold(empNo: string, action: HoldAction, typed: string
   try {
     const { createdAt, reapprovalDraftIds } = await api<{ createdAt: string; reapprovalDraftIds?: string[] }>('POST', path, { body: { reason: job.reason }, idempotencyKey: job.key })
     forget()
-    put(path, { ...job, state: 'done', text: doneOf(action, reapprovalDraftIds?.length), record: { kind: type, purchaseRequestLineId: scope === 'LINE' ? target : undefined, createdAt, actorKind: 'USER', actor: empNo, detail: { reason: job.reason } } })
+    // 반대로 바뀌었으니 결과를 모르던 반대쪽 일은 끝남. 남겨 두면 다음에 누를 때 옛 요청을 다시 보내 지난 결과를 받음
+    const other = pathOf(action, type === 'HOLD' ? 'RESUME' : 'HOLD')
+    if (jobs.get(other)?.state === 'unsure') jobs.delete(other)
+    put(path, { ...job, state: 'done', text: doneOf(action, reapprovalDraftIds?.length), ...(lost && { late: true as const }), record: { kind: type, purchaseRequestLineId: scope === 'LINE' ? target : undefined, createdAt, actorKind: 'USER', actor: empNo, detail: { reason: job.reason } } })
   } catch (e) {
     const { code, message } = e as ApiError
     // 두 오류는 같은 키로 처리한 적이 없을 때만 옴. NOT_RESUMABLE의 두 경우는 서버 문장으로만 구분됨
@@ -88,14 +99,15 @@ export async function applyHold(empNo: string, action: HoldAction, typed: string
   }
 }
 
-// 결과를 모르던 일을 조회에서 확인함
-export function settleHold(empNo: string, s: HoldTarget, held: boolean) {
+// 결과를 모르던 일이 지금 상태와 맞으면 끝냄. 반대면 처리되지 않은 것인지 그 뒤에 바뀐 것인지 몰라, 같은 키로 다시 눌러 확인하게 둠
+export function settleHold(empNo: string, s: HoldTarget, held: boolean, records: HoldRecord[]) {
   const action: HoldAction = { ...s, type: held ? 'HOLD' : 'RESUME' }
   const job = jobOf(action)
   if (job?.state !== 'unsure') return
   const path = pathOf(action, action.type)
+  const record = records.filter((r) => r.kind === action.type && r.purchaseRequestLineId === (s.scope === 'LINE' ? s.target : undefined)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
   keepUnsent(empNo, path, '')
-  put(path, { ...job, state: 'done', text: `${doneOf(action)}${held ? '' : ' 다시 승인할 건이 있는지는 카드에서 확인해 주세요.'}` })
+  put(path, { ...job, state: 'done', record, text: `${doneOf(action)}${held ? '' : ` 다시 승인할 건이 있는지는 ${s.scope === 'PR' ? '품목마다 ' : ''}카드에서 확인해 주세요.`}` })
 }
 
 // U-022는 둘 중 하나만 보류돼도 onHold라, 어느 쪽인지 기록에서 가림

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Card } from './Card'
-import { applyHold, busy, holdChanges, jobOf, nameOf, pathOf, watchHolds, type HoldAction, type HoldJob } from './hold'
+import { applyHold, busy, holdChanges, jobFor, jobOf, nameOf, pathOf, watchHolds, type HoldAction, type HoldJob } from './hold'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; action: HoldAction; onSignedOut: () => void }
@@ -36,21 +36,21 @@ export function HoldForm({ empNo, action, autoFocus, onPress, onSignedOut }: Pro
   )
 }
 
-export const HoldStatus = ({ job, type }: { job?: HoldJob; type: HoldAction['type'] }) => (
-  <div role="status">{job && <p className={job.state === 'saving' ? 'muted' : job.state === 'done' ? undefined : 'err'}>{job.state === 'saving' ? `${type === 'HOLD' ? '보류' : '재개'}하고 있어요.` : job.text}</p>}</div>
+export const HoldStatus = ({ job, type, more }: { job?: HoldJob; type: HoldAction['type']; more?: string }) => (
+  <div role="status">{job && <p className={job.state === 'saving' ? 'muted' : job.state === 'done' ? undefined : 'err'}>{job.state === 'saving' ? `${type === 'HOLD' ? '보류' : '재개'}하고 있어요.` : job.text}{more}</p>}</div>
 )
 
 // 채팅에서 부탁한 보류와 재개(U-002 action.suggested)
-export function HoldCard({ empNo, action, stale, onSignedOut }: Props & { stale: boolean /* 같은 대상의 새 버튼이 아래에 나옴 */ }) {
+export function HoldCard({ empNo, action, newer, onSignedOut }: Props & { newer?: HoldAction /* 같은 대상에 아래에 새로 나온 버튼 */ }) {
   useSyncExternalStore(watchHolds, holdChanges)
   const box = useRef<HTMLElement>(null)
-  const last = jobOf(action)
-  const job = last && (last.at >= action.at! || last.state === 'saving' || last.state === 'unsure') ? last : undefined // 부탁하기 전에 끝난 일은 이 카드의 결과가 아님
-  const old = stale && job?.state !== 'done'
+  const job = jobFor(action, newer)
+  const old = !!newer && job?.state !== 'done' && job?.state !== 'unsure'
   return (
     <Card title={`${nameOf(action.scope)} ${action.type === 'HOLD' ? '보류' : '재개'}`} box={box}>
       <div className="card-body hold-body">
-        {old ? <p>아래에 새로 나온 버튼을 써 주세요.</p> : <HoldStatus job={job} type={action.type} />}
+        {old && <p>아래에 새로 나온 버튼을 써 주세요.</p>}
+        <HoldStatus job={job} type={action.type} more={job?.late && ` 그 뒤에 ${action.type === 'HOLD' ? '재개' : '보류'}했을 수 있으니 품목 대화의 '보류·재개'에서 지금 상태를 확인해 주세요.`} />
         {!old && job?.state !== 'done' && <HoldForm empNo={empNo} action={action} onPress={() => box.current!.focus({ preventScroll: true })} onSignedOut={onSignedOut} />}
       </div>
     </Card>

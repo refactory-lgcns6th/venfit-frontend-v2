@@ -40,7 +40,7 @@ export function withNewest(old: Trail | undefined, page: Omit<Trail, 'first'>): 
 // U-022 중 업체를 찾는 데 쓰는 것
 export type LineVendors = {
   rfq: Pick<Rfq, 'rfqId' | 'vendors'> | null
-  erpTransfers?: { approvedAt?: string | null; receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
+  erpTransfers?: { receipts: { handoffReceiptId: string; rfqVendorId: string }[] }[]
 }
 
 export type Replied = { rfqVendorId: string | null; quoteIds: string[] } // U-059 중 견적의 업체를 찾는 데 쓰는 것
@@ -62,12 +62,11 @@ export function namesOf({ rfq, erpTransfers = [] }: LineVendors, replies: Replie
 export const isAbout = ({ targetId, detail: d = {} }: AuditRecord, names: Map<string | number, string>) =>
   [targetId, d.vendor_id, d.rfq_vendor_id, d.draft_id, d.quote_id, ...(d.vendor_ids ?? []), ...(d.receipts ?? []).map((r) => r.rfq_vendor_id)].some((id) => names.has(id!))
 
-// 승인 기록에는 무엇을 승인했는지가 없음. 협상 목표의 승인에만 시각(decided_at)이 없고, ERP 전송의 승인은 U-022와 시각이 같음. 메일은 승인 이력(approvals)에서 찾음
-export function approvedOf({ kind, targetId, detail: d = {} }: AuditRecord, approvals: Map<string, string>, erpTransfers: LineVendors['erpTransfers'] = []) {
+// 승인 기록에는 무엇을 승인했는지가 없음. 협상 목표의 승인에만 시각(decided_at)이 없음. approvals에 초안이 있으면 메일이고, 빈 글자면 메일이 아니라 ERP 전송임
+export function approvedOf({ kind, targetId, detail: d = {} }: AuditRecord, approvals: Map<string, string>) {
   if (kind !== 'APPROVED') return
-  if (approvals.has(targetId)) return '메일'
-  if (!d.decided_at) return '협상 목표'
-  return erpTransfers.some((t) => Math.abs(Date.parse(t.approvedAt ?? '') - Date.parse(d.decided_at!)) < 1000) ? 'ERP 전송' : undefined
+  const draftId = approvals.get(targetId)
+  return draftId ? '메일' : !d.decided_at ? '협상 목표' : draftId === '' ? 'ERP 전송' : undefined
 }
 
 // 기록에서 열 수 있는 원본. 받은 메일(U-060), 견적서(U-071), 보내거나 승인한 메일(U-052)

@@ -17,7 +17,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
   const [older, setOlder] = useState<'loading' | 'failed'>() // 이전 기록을 더 읽는 중
   const [line, setLine] = useState<LineVendors & { first: number }>() // first는 읽기 시작할 때의 첫 기록 번호
   const [replies, setReplies] = useState<Replied[]>()
-  const [approvals, setApprovals] = useState(new Map<string, string>()) // 승인 ID → 메일의 초안 ID
+  const [approvals, setApprovals] = useState(new Map<string, string>()) // 승인 ID → 메일의 초안 ID. ERP 전송의 승인이면 빈 글자
   const [missed, setMissed] = useState<{ names?: boolean; mails?: boolean }>({}) // 기록의 업체나 메일을 찾는 데 필요한 조회가 실패함
   const [tries, setTries] = useState(0)
   const [checks, setChecks] = useState(0) // 늘어나면 기록만 다시 읽음. 딸린 조회에서 볼 수 없다고 하면 기록도 볼 수 없게 됐는지 확인함
@@ -101,7 +101,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
     return () => stop.abort()
   }, [lineId, changes, tries, first]) // 새 기록의 업체를 모를 수 있음
   // 승인 기록에는 어느 메일인지 없어 메일마다 승인 이력(U-052)을 읽어 찾음. 읽을 때마다 ERP를 확인하므로 모르는 승인이 있을 때만 읽고, 못 찾은 승인은 새 기록이 생기거나 다시 확인할 때 다시 찾음
-  const unknown = trail?.records.filter((r) => r.kind === 'APPROVED' && !approvedOf(r, approvals, line?.erpTransfers)).map((r) => r.targetId).join() ?? ''
+  const unknown = trail?.records.filter((r) => r.kind === 'APPROVED' && !approvedOf(r, approvals)).map((r) => r.targetId).join() ?? ''
   useEffect(() => {
     if (!unknown || !line?.rfq || line.first !== first) return // 승인보다 먼저 읽은 초안 목록으로는 찾지 않음
     const stop = new AbortController()
@@ -111,8 +111,11 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
     })).then((found) => {
       keepFocus()
       const mails = new Map(found.flat())
-      setApprovals((old) => new Map([...old, ...mails]))
-      setMissed((all) => ({ ...all, mails: !line.erpTransfers?.length && unknown.split(',').some((a) => !mails.has(a)) })) // ERP로 보낸 품목이면 앞서 한 전송 승인일 수 있음
+      // 메일마다 찾아도 없으면 ERP 전송의 승인임. 전송한 적이 없으면 아직 못 찾은 것임
+      const others = unknown.split(',').filter((a) => !mails.has(a))
+      const sent = !!line.erpTransfers?.length
+      setApprovals((old) => new Map([...old, ...sent ? others.map((a) => [a, ''] as const) : [], ...mails]))
+      setMissed((all) => ({ ...all, mails: !sent && !!others.length }))
     }, miss(stop.signal, 'mails'))
     return () => stop.abort()
   }, [unknown, line, first])
@@ -125,7 +128,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
   const own = line?.rfq && picked ? namesOf({ ...line, rfq: { ...line.rfq, vendors: vendors.filter((v) => v.rfqVendorId === picked) } }, replies, approvals) : names
   const shown = picked ? records?.filter((r) => isAbout(r, own)) : records
   const others = picked ? records?.filter((r) => !isAbout(r, names)).length : 0
-  const lacking = !!records?.length && (missed.names || missed.mails)
+  const lacking = !!records?.length && (missed.names || (missed.mails && unknown))
   return (
     <Panel title="업무 기록" onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{prNo}</b><span>이 품목과 구매요청 전체에 남은 기록</span></div>
@@ -148,7 +151,7 @@ export function AuditPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: 
         <ul className="evs">
           {records!.map((r, i) => {
             if (!shown.includes(r)) return null
-            const { title, who, lines } = recordOf(r, names, me, approvedOf(r, approvals, line?.erpTransfers))
+            const { title, who, lines } = recordOf(r, names, me, approvedOf(r, approvals))
             const source = sourceOf(r, approvals)
             return (
               <li className="ev" key={trail!.first - i}>

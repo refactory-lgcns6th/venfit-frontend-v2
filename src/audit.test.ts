@@ -99,12 +99,12 @@ test('메일 승인 기록에도 업체 이름을 붙임', () => {
 test('무엇을 승인했는지 구분하고, 모르면 승인으로만 보임', () => {
   const at = '2026-12-29T01:00:00.123456Z'
   const record = (targetId: string, decided_at?: string): AuditRecord => ({ createdAt: '', kind: 'APPROVED', actorKind: 'USER', actor: 'P1', targetType: 'APPROVAL', targetId, detail: { draft_version_id: 'v1', decided_at } })
-  const approved = (r: AuditRecord) => approvedOf(r, new Map([['a1', 'd1']]), [{ approvedAt: null, receipts: [] }, { approvedAt: '2026-12-29T01:00:00.124Z', receipts: [] }])
+  const approved = (r: AuditRecord) => approvedOf(r, new Map([['a1', 'd1'], ['a3', ''], ['a4', '']]))
   assert.equal(approved(record('a1', at)), '메일')
   assert.equal(approved(record('a2')), '협상 목표')
-  assert.equal(approved(record('a3', at)), 'ERP 전송')
+  for (const id of ['a3', 'a4']) assert.equal(approved(record(id, at)), 'ERP 전송') // 다시 승인해도 앞 승인까지 구분함
+  assert.equal(approved(record('a5', at)), undefined) // 아직 못 찾음
   assert.equal(approved({ ...record('a2'), kind: 'HOLD' }), undefined)
-  assert.equal(approved(record('a4', '2026-12-29T02:00:00Z')), undefined)
   assert.deepEqual(['ERP 전송', undefined].map((what) => recordOf(record('a3'), names, me, what).title), ['ERP 전송 승인', '승인'])
 })
 

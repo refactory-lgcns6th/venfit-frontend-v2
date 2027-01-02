@@ -16,7 +16,8 @@ export const STATUS: Record<string, string> = {
 
 // 초안을 만든 뒤의 업체. 고르기만 했거나 해제한 업체는 없음
 export const underway = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.status !== 'SELECTED' && v.status !== 'REMOVED').map((v) => {
-  const draft = v.drafts.findLast((d) => d.kind === 'RFQ_MAIL' && d.status !== 'CLOSED' && d.status !== 'SUPERSEDED') // 뺐다가 다시 고르면 닫힌 초안이 함께 옴
+  const mails = v.drafts.filter((d) => d.kind === 'RFQ_MAIL' && d.status !== 'SUPERSEDED')
+  const draft = mails.findLast((d) => d.status !== 'CLOSED') ?? (v.status === 'ENDED' ? mails.at(-1) : undefined) // 뺐다가 다시 고르면 닫힌 초안이 함께 옴. 끝난 업무에서는 닫힌 메일도 결과를 볼 수 있게 함
   const removable = v.status === 'DRAFT_APPROVAL_WAIT'
   return {
     vendorId: v.vendorId,

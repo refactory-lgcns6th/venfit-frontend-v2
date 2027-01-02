@@ -104,7 +104,7 @@ function DeadlineForm({ empNo, rfq, sync, open, onSearchMore, onChanged, onLeave
       if (action === 'REVIEW_RECEIVED') return '받은 견적으로 진행하기로 했어요. 추천 업체 카드에서 견적 비교하기를 눌러 주세요.'
       // 패널을 닫았거나 다른 칸에 쓰고 있으면 저절로 찾지 않음. 초점을 빼앗거나, 카드에서 누른 것과 겹쳐 두 번 찾을 수 있음
       const now = document.activeElement
-      if (!box.current || (now?.matches('input, textarea, select') && !box.current.contains(now)) || !search.current?.()) return '추가 후보를 찾기로 정했어요. 아직 찾지 않았으면 추천 업체 카드에서 추가 후보 찾기를 눌러 주세요.'
+      if (!box.current || (now?.matches('input, textarea, select, .composer *') && !box.current.contains(now)) || !search.current?.()) return '추가 후보를 찾기로 정했어요. 아직 찾지 않았으면 추천 업체 카드에서 추가 후보 찾기를 눌러 주세요.'
       onLeave()
       return '추가 후보를 찾고 있어요.'
     })

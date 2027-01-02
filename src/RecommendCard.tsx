@@ -7,7 +7,7 @@ import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { linking } from './LinkForm'
 import { marks } from './ReplyPanel'
-import { askRefusedOf, rejectedOf, repliedTo, underway, written, type Ask, type Rfq } from './rfq'
+import { askRefusedOf, jobOf, negoRefusedOf, rejectedOf, repliedTo, seenIn, underway, written, type Ask, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
@@ -58,6 +58,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const [drafted, setDrafted] = useState<{ vendorIds: number[]; seen?: true }>() // 방금 초안을 만든 업체. 그 뒤의 상태를 읽었으면 seen
   const [found, setFound] = useState<{ evalRunId: string; before: number }>() // 방금 끝난 추가 후보 찾기
   const [asked, setAsked] = useState<Ask>() // 방금 재문의 초안을 만든 업체
+  const [mailed, setMailed] = useState<Ask>() // 방금 협상 메일 초안을 만든 업체
   const [fresh, setFresh] = useState<string>() // 방금 끝까지 한 일. 근거 조사나 재추천
   const [comparing, setComparing] = useState(0) // 견적 비교를 누른 횟수. 누를 때마다 새로 계산함
   const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 견적 비교를 다시 눌러도 남음
@@ -117,6 +118,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         setRfq(rfq)
         for (const { rfqVendorId: id } of rfq?.vendors ?? []) void marks.get(id)?.then((e) => { if (!e && !stop.signal.aborted) setRfq((now) => repliedTo(now, id)) }) // 늦은 조회가 표시를 되돌리지 않게 함
         setRfqFailed(false)
+        setAsked((a) => a && seenIn(rfq, 'ask', a))
+        setMailed((a) => a && seenIn(rfq, 'nego', a))
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
@@ -128,6 +131,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     ).then(() => { if (!stop.signal.aborted) {
       setDrafted((d) => d && { ...d, seen: true })
       setAsked((a) => a && { ...a, seen: true })
+      setMailed((a) => a && { ...a, seen: true })
     } })
     void Promise.all([shown, line]).then(() => { if (!stop.signal.aborted) setReading(false) })
     return () => stop.abort()
@@ -243,7 +247,16 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     onSignedOut, isHeld,
     hasResult: async ({ rfqVendorId }) => written((await api<{ rfq: Rfq | null }>('GET', path, { signal: AbortSignal.timeout(10_000) })).rfq, 'REINQUIRY_MAIL', [rfqVendorId]),
   })
-  const tasks = [draft, more, dig, rerun, reinquiry]
+  // U-078. 승인한 목표마다 접수하는 경로가 다름
+  const nego = useTask<Ask>(`${path}/negotiation-mails`, {
+    unsure: '협상 메일 초안을 다 썼는지 확인하지 못했어요.',
+    halted: '협상 메일 초안을 끝까지 쓰지 못했어요. 다시 만들어 주세요.',
+    refusedOf: negoRefusedOf,
+    onEnd: (done) => { setMailed(done); reload() },
+    onSignedOut, isHeld,
+    hasResult: async ({ rfqVendorId }) => written((await api<{ rfq: Rfq | null }>('GET', path, { signal: AbortSignal.timeout(10_000) })).rfq, 'NEGOTIATION_MAIL', [rfqVendorId]),
+  })
+  const tasks = [draft, more, dig, rerun, reinquiry, nego]
   const paused = tasks.some((t) => t.stuck?.paused)
   useEffect(() => { if (paused) reload() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
   useEffect(() => { for (const t of tasks) if (t.stuck?.taken || (t.stuck?.paused && holding?.on === false)) t.recheck() }, [holding]) // 재개했거나, 이어받은 작업의 결과가 표에 나왔을 수 있음
@@ -294,6 +307,22 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const sent = underway(rfq)
   const pickable = !!run && choosable(run) && !readOnly && !closed
+  const jobs = [
+    { ...jobOf({ ...reinquiry, made: asked, held: !!held, unread: rfqFailed }, closed ? [] : sent, '재문의'), recheck: () => { onStay(); reinquiry.recheck(); reload() } },
+    { ...jobOf({ ...nego, made: mailed, held: !!held, unread: rfqFailed }, closed ? [] : sent, '협상'), recheck: () => { onStay(); nego.recheck(); reload() } },
+  ]
+  // 목표나 협상이 바뀌면 앞 초안의 안내를 지움
+  const forgetNego = () => {
+    setMailed(undefined)
+    if (!nego.task) nego.recheck()
+  }
+  // 앞 목표로 쓰던 초안은 기다리지 않음. 나와도 보낼 수 없음
+  const leaveNego = () => {
+    setMailed(undefined)
+    nego.drop()
+  }
+  const overId = (nego.task?.about ?? mailed ?? nego.stuck?.about)?.rfqVendorId
+  useEffect(() => { if (overId && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) leaveNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
   const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
@@ -336,7 +365,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     ...[{ by: DIG, job: dig }, { by: RERUN, job: rerun }].flatMap(({ by, job }) => job.stuck && !onTrack(job) && (job.stuck.text !== WORK[by].halted || working === by) ? [job.stuck.text] : []),
     ...rfqFailed ? [`견적요청 상태를 불러오지 못했어요.${pickable && chosen.length ? ' 확인한 뒤에 초안을 만들 수 있어요.' : ''}`] : [],
   ]
-  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || tasks.some((t) => t !== reinquiry && t.stuck?.recheck) || (working && !asking) || late || unseen
+  const again = hidden ? hidden.again : failed || rfqFailed || state?.wait || tasks.some((t) => t !== reinquiry && t !== nego && t.stuck?.recheck) || (working && !asking) || late || unseen
   const excluded = run && excludedOf(run)
   const notes = [
     run?.isFallbackModel && vendors.length > 0 && `대체 모델이 만든 결과예요. ${blocked ? pickable ? '추천 이유를 확인한 뒤 업체를 고를 수 있어요.' : '아직 담당자가 추천 이유를 확인하지 않았어요.' : '담당자가 추천 이유를 확인했어요.'}`,
@@ -415,9 +444,14 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       )}
     </Card>
     <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
-      reinquiry={{ ...reinquiry, made: asked, held: !!held, recheck: () => { onStay(); reinquiry.recheck(); reload() }, start: (ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) } }}
+      jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
-    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
+    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {
+      onStay()
+      setMailed(undefined)
+      const last = sent.find((v) => v.rfqVendorId === rfqVendorId)?.nego
+      nego.start({}, { rfqVendorId, before: last?.unsent ? undefined : last?.draftId, target: versionId }, `/negotiation-targets/${encodeURIComponent(versionId)}/drafts`)
+    } }} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )
 }

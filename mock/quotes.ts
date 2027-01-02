@@ -55,6 +55,7 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
 const transfers = new Map<string, Record<string, any>>() // 요청 키별로 받은 선정
 const sentToErp = new Map<number, Record<string, any>>() // 품목마다 ERP로 보낸 전송 하나
 export const sentOf = (n: number) => [sentToErp.get(n)].filter((t) => !!t).map(({ draftId, status, approvedAt, receipts }) => ({ draftId, status, approvedAt, receipts }))
+const hashOf = (t: Record<string, any>) => `hash-${t.draftId}-${t.versionNo ?? 1}`
 // 마지막 업체만 reason에 따라 거절되거나 접수 여부를 모르게 됨
 const sendToErp = (n: number, review: Record<string, any>, at: string, reason: string) => {
   const [status, last] = reason.includes('거절') ? ['CORRECTION_WAIT', { status: 'REJECTED', rejectReason: 'RFQ_NOT_PUBLISHED' }] : reason.includes('모름') ? ['PARTIAL', { status: 'UNKNOWN' }] : ['DONE']
@@ -136,6 +137,11 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     }
     const n = Number(selecting![1])
     const review = reviews.get(n)?.at(-1)
+    const sent = sentToErp.get(n)
+    if (selecting![2] && sent) { // 선정한 뒤에는 다시 보낼 목록을 줌
+      json(200, { data: { draftId: sent.draftId, versionNo: sent.versionNo ?? 1, payloadHash: hashOf(sent), erpCondition: { ready: true, reason: null, erpStatus: 'approved' }, targets: sent.targets ?? [], excluded: sent.excluded } })
+      return true
+    }
     if (selecting![2]) {
       if (!review || Date.now() - Date.parse(review.createdAt) < 3000) fail('NOT_FOUND', '전송 묶음 초안을 찾을 수 없습니다.')
       else json(200, { data: {
@@ -168,24 +174,49 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     return true
   }
 
-  // U-097, U-098, U-147. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
-  const sending = url.pathname.match(/^\/api\/v1\/erp-transfers\/erp-(\d+)(?:\/reconcile|\/receipts\/([^/]+)\/resolve)?$/)
+  // U-097, U-098, U-129, U-131, U-147. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
+  const sending = url.pathname.match(/^\/api\/v1\/erp-transfers\/erp-(\d+)(?:\/reconcile|(\/approve)|\/receipts\/([^/]+)\/resolve)?$/)
   if (sending) {
     await wait(400)
     const n = Number(sending[1])
     const t = sentToErp.get(n)
-    const r = t?.receipts.find((x: any) => x.handoffReceiptId === sending[2])
+    const r = t?.receipts.find((x: any) => x.handoffReceiptId === sending[3])
     const now = new Date().toISOString()
     const change = (pick: (x: any) => boolean, more: object, rest: object = {}) => {
       const receipts = t!.receipts.map((x: any) => pick(x) ? { ...x, lastCheckedAt: now, ...more } : x)
       const done = receipts.every((x: any) => x.matched)
       sentToErp.set(n, { ...t, receipts, ...rest, ...(done && { status: 'DONE', completedAt: now }) })
     }
-    if (!t || (sending[2] && !r)) fail('NOT_FOUND', '전송 묶음을 찾을 수 없습니다.')
+    if (!t || (sending[3] && !r)) fail('NOT_FOUND', '전송 묶음을 찾을 수 없습니다.')
     else if (req.method === 'GET') json(200, { data: t })
     else if (req.headers['x-xsrf-token'] !== 'mock-csrf') fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
-    else if (!req.headers['idempotency-key']) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
-    else if (!sending[2]) {
+    else if (req.method === 'PATCH') {
+      const { excluded: out } = await readJson(req) as unknown as { excluded: { rfqVendorId: string; reason: string }[] }
+      if (t.receipts.some((x: any) => x.status === 'UNKNOWN')) fail('TRANSFER_IN_PROGRESS', '결과를 확인하지 못한 접수가 있습니다.')
+      else if (req.headers['if-match'] !== hashOf(t)) fail('VERSION_MISMATCH', 'If-Match 해시가 현재 판과 일치하지 않습니다.')
+      else if (out.some((e) => !e.reason?.trim())) fail('REASON_REQUIRED', '제외 사유가 필요합니다.')
+      else {
+        const left = t.receipts.filter((x: any) => !x.matched)
+        const reasonOf = new Map(out.map((e) => [e.rfqVendorId, e.reason]))
+        const targets = left.filter((x: any) => !reasonOf.has(x.rfqVendorId)).map((x: any, i: number) => ({ rfqVendorId: x.rfqVendorId, vendorId: i, vendorName: x.vendorName, erpVendorCode: `V${i}`, quoteId: x.quoteId, finalAmount: '171000.00', deliveryDate: '2027-01-08', leadTimeDays: null, validUntil: '2027-02-28' }))
+        const excluded = [...t.excluded.filter((e: any) => e.reason === 'NO_VALID_QUOTE'), ...left.filter((x: any) => reasonOf.has(x.rfqVendorId)).map((x: any) => ({ rfqVendorId: x.rfqVendorId, vendorName: x.vendorName, reason: reasonOf.get(x.rfqVendorId) }))]
+        const next = { ...t, versionNo: (t.versionNo ?? 1) + 1, targets, excluded, ...(targets.length ? { status: 'APPROVAL_WAIT', approvedAt: null } : { status: 'DONE', completedAt: now }) }
+        sentToErp.set(n, next)
+        json(200, { data: { draftId: t.draftId, versionNo: next.versionNo, payloadHash: hashOf(next), targets, excluded } })
+      }
+    } else if (!req.headers['idempotency-key']) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    else if (sending[2]) {
+      const key = String(req.headers['idempotency-key'])
+      const { approvedPayloadHash } = await readJson(req) as Record<string, string>
+      if (transfers.has(key)) json(202, { data: transfers.get(key) })
+      else if (t.status !== 'APPROVAL_WAIT') fail('ALREADY_COMPLETED', '이미 완료된 전송 묶음입니다.')
+      else if (approvedPayloadHash !== hashOf(t)) fail('VERSION_MISMATCH', '전송 묶음 버전 또는 해시가 일치하지 않습니다.')
+      else {
+        change((x) => t.targets.some((y: any) => y.rfqVendorId === x.rfqVendorId), { status: 'RECEIVED', receiptNo: '801798700', revision: 1, rejectReason: null, matched: true }, { status: 'CORRECTION_WAIT', approvedAt: now, targets: [] })
+        transfers.set(key, { draftId: t.draftId, selectedAt: now, status: sentToErp.get(n)!.status })
+        json(202, { data: transfers.get(key) })
+      }
+    } else if (!sending[3]) {
       const checks = (t.checks ?? 0) + 1
       change((x) => x.status === 'UNKNOWN', checks > 1 ? { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true } : {}, { checks })
       const { status, receipts } = sentToErp.get(n)!

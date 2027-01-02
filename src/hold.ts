@@ -83,7 +83,7 @@ export async function applyHold(empNo: string, action: HoldAction, typed: string
     forget()
     // 반대로 바뀌었으니 결과를 모르던 반대쪽 일은 끝남. 남겨 두면 다음에 누를 때 옛 요청을 다시 보내 지난 결과를 받음
     const other = pathOf(action, type === 'HOLD' ? 'RESUME' : 'HOLD')
-    if (jobs.get(other)?.state === 'unsure') jobs.delete(other)
+    if (!lost && jobs.get(other)?.state === 'unsure') jobs.delete(other) // 다시 보낸 일은 반대쪽보다 앞선 것일 수 있어 남겨 둠
     put(path, { ...job, state: 'done', text: doneOf(action, reapprovalDraftIds?.length), ...(lost && { late: true as const }), record: { kind: type, purchaseRequestLineId: scope === 'LINE' ? target : undefined, createdAt, actorKind: 'USER', actor: empNo, detail: { reason: job.reason } } })
   } catch (e) {
     const { code, message } = e as ApiError

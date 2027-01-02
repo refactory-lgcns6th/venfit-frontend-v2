@@ -127,6 +127,13 @@ test('반대로 바뀐 뒤에는 결과를 모르던 옛 요청을 다시 보내
     assert.equal(new Set(sent.map((s) => s.key)).size, 3)
     assert.equal(jobOf(a)?.late, undefined)
   }
+  // 둘 다 결과를 모를 때 먼저 누른 쪽을 다시 보낸 것은 반대쪽보다 앞선 일이라, 반대쪽의 키와 안내를 지우지 않음
+  const c: HoldAction = { type: 'RESUME', target: 'both lost', scope: 'LINE' }, after: HoldAction = { ...c, type: 'HOLD' }
+  const keys = serve(t, [lost, lost, () => ok({}), () => ok({})])
+  for (const a of [c, after, c]) await applyHold('E1', a, '예산', () => {})
+  assert.equal(jobOf(after)?.state, 'unsure')
+  await applyHold('E1', after, '예산', () => {})
+  assert.equal(keys[3].key, keys[1].key)
   // 다른 곳에서 반대로 바꿨으면 처음 결과를 받고, 지금 상태와 다를 수 있다고 알림
   const b: HoldAction = { type: 'HOLD', target: 'elsewhere', scope: 'LINE' }
   const sent = serve(t, [lost, () => ok({})])
@@ -139,18 +146,20 @@ test('반대로 바뀐 뒤에는 결과를 모르던 옛 요청을 다시 보내
 })
 
 test('처리하는 동안 새 카드가 나와도 실패와 결과를 보임', async (t) => {
-  const at = Date.now()
-  const a: HoldAction = { type: 'HOLD', target: 'cards', scope: 'LINE', at: at - 1000 }
-  const same = { ...a, at: at - 500 }, other: HoldAction = { ...same, type: 'RESUME' }
-  serve(t, [() => refuse(503, 'ERP_UNAVAILABLE'), () => ok({})])
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const a: HoldAction = { type: 'HOLD', target: 'cards', scope: 'LINE', at: 500 }
+  const same = { ...a, at: 2000 }, other: HoldAction = { ...same, type: 'RESUME' } // 누른 뒤, 끝나기 전에 나온 카드
+  const late = (answer: () => Response) => () => { t.mock.timers.setTime(3000); return answer() }
+  serve(t, [late(() => refuse(503, 'ERP_UNAVAILABLE')), late(() => ok({}))])
   await applyHold('E1', a, '예산', () => {})
   assert.equal(jobFor(same)?.state, 'failed')
   assert.equal(jobFor(a, same), undefined) // 같은 일의 새 카드가 보임
   assert.equal(jobFor(a, other)?.state, 'failed')
+  t.mock.timers.setTime(1000)
   await applyHold('E1', a, '예산', () => {})
   assert.equal(jobFor(same)?.state, 'done')
   assert.equal(jobFor(a, same)?.state, 'done')
-  assert.equal(jobFor({ ...a, at: Date.now() + 1000 }), undefined) // 끝난 뒤에 부탁한 카드
+  assert.equal(jobFor({ ...a, at: 4000 }), undefined) // 끝난 뒤에 부탁한 카드
 })
 
 test('로그인이 풀리면 알리고 쓰던 사유를 남김', async (t) => {

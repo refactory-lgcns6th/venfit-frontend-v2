@@ -143,3 +143,9 @@ test('모르는 오류는 서버 문장을 그대로, 응답을 못 받으면 �
   assert.match(refusedOf({ code: 'RFQ_ALREADY_SENT', message: 'x' }), /이미 보낸/)
   assert.equal(refusedOf({ code: 'ERP_UNAVAILABLE', message: '잠시 뒤 다시 시도해 주세요.' }), '잠시 뒤 다시 시도해 주세요.')
 })
+
+test('보류한 품목은 진행 중이라고 하지 않고, 끝난 결과의 안내는 바꾸지 않음', () => {
+  for (const r of [run({ status: 'EVALUATING' }), run({ status: 'COLLECTING', trigger: 'EVIDENCE_REQUEST' }), run({ status: 'EVALUATING', trigger: 'ADDED_CONDITION' })]) assert.match(stateOf(r, true)!.text, /^보류 중이에요\. 재개하면/)
+  assert.deepEqual(stateOf(run({ status: 'FAILED' }), true), stateOf(run({ status: 'FAILED' })))
+  assert.equal(stateOf(run(), true), undefined)
+})

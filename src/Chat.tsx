@@ -51,7 +51,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, alerted, 
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
-  const versions = useRef(shownDrafts.get(conversationId ?? '') ?? new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
+  const versions = useRef(new Map(shownDrafts.get(conversationId ?? ''))) // 구매요청 초안마다 마지막으로 본 버전. 떠난 화면에 늦게 온 응답이 이 화면의 버전을 올리지 않게 복사함
   const awaited = useRef(new Map<string, (d: Draft) => boolean>()) // 버전만으로는 최신인지 모를 때 초안이 갖춰야 할 것
   const lastDraft = useRef<string>(undefined)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -164,6 +164,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, alerted, 
       if (!id.current) {
         const created = await api<{ conversationId: string }>('POST', '/chat/sessions', { body: { channel }, signal })
         id.current = created.conversationId
+        shownDrafts.set(id.current, versions.current)
         onCreated(created.conversationId)
         holdSending(me.empNo, id.current, text)
       }
@@ -174,7 +175,6 @@ export function Chat({ me, channel, conversationId, summary, outcomes, alerted, 
         } else if (type === 'draft.updated') {
           const { purchaseRequestId, versionNo } = data as Draft
           versions.current.set(purchaseRequestId, versionNo)
-          shownDrafts.set(id.current, versions.current)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
           setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
@@ -225,7 +225,10 @@ export function Chat({ me, channel, conversationId, summary, outcomes, alerted, 
 
   useEffect(() => {
     left.current = false
-    if (id.current) void load()
+    if (id.current) {
+      shownDrafts.set(id.current, versions.current)
+      void load()
+    }
     return () => {
       left.current = true
       running.current?.abort()

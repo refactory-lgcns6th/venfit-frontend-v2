@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { api, goneOf, type ApiError, type Gone } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { dateOf } from './rfq'
 import { useDownload } from './useDownload'
@@ -9,7 +9,7 @@ type Props = {
   label: string // 어느 회신의 견적인지
   closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
   changes: number // 대화에서 견적이 바뀌었을 수 있을 때마다 늘어남
-  onGone: (gone: Gone) => void // 회신도 볼 수 없게 됐을 수 있음
+  onGone: (text: string) => void // 회신도 볼 수 없게 됐을 수 있음. 부른 쪽이 목록을 다시 읽어 이 내용을 치움
   onSignedOut: () => void
 }
 
@@ -19,7 +19,7 @@ const REREAD = 5000
 export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
-  const [failed, setFailed] = useState<{ gone?: Gone }>()
+  const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
   const waiting = (q: Quote) => !closed && isReading(q)
@@ -32,17 +32,15 @@ export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOu
     const read = (again?: true) => {
       Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
         setQuotes(all.sort((a, b) => b.versionNo - a.versionNo))
-        setFailed(undefined)
+        setFailed(false)
         if (all.some(waiting)) timer = setTimeout(read, REREAD, true)
       }, (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         const gone = goneOf(e, '이 견적을')
-        if (again && !gone) return timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인함
-        setFailed({ gone })
-        if (!gone) return
-        setQuotes(undefined)
-        onGone(gone)
+        if (gone) return onGone(gone.text)
+        if (again) timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인함
+        else setFailed(true)
       })
     }
     read()
@@ -52,13 +50,13 @@ export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOu
   const text = open ? '견적 내용 접기' : '견적 내용 보기'
   return (
     <>
-      <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${label} ${text}`} onClick={() => { setQuotes(undefined); setFailed(undefined); setOpen(!open) }}>{text}</button></p>
+      <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${label} ${text}`} onClick={() => { setQuotes(undefined); setFailed(false); setOpen(!open) }}>{text}</button></p>
       <div role="status">
         {open && !quotes && !failed && <p className="muted">견적을 불러오고 있어요.</p>}
-        {open && failed && <p className="err">{failed.gone?.text ?? (quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.')}</p>}
+        {open && failed && <p className="err">{quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.'}</p>}
         {open && quotes && <span className="sr">{quotes.some(waiting) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
       </div>
-      {open && failed && (!failed.gone || failed.gone.again) && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(undefined); setTries((n) => n + 1) }}>다시 확인</button></p>}
+      {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(false); setTries((n) => n + 1) }}>다시 확인</button></p>}
       {open && quotes?.map((q) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (

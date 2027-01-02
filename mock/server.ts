@@ -319,9 +319,10 @@ createServer(async (req, res) => {
   const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)$/)
   if (pr && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const found = [...summaries.values()][Number(pr[1])]
+    const at = Number(pr[1]) % 1000 // 번호로 찾은 ID는 pr-1002, 할 일 목록의 ID는 pr-2임
+    const found = [...summaries.values()][at]
     if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
-    return json(200, { data: { purchaseRequestId: `pr-${pr[1]}`, erpPrNo: `PR-2026-${1000 + Number(pr[1])}`, lines: [{ purchaseRequestLineId: `line-${pr[1]}`, erpItemCode: found.items[0].itemCode, itemName: found.items[0].itemName }] } })
+    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, lines: [{ purchaseRequestLineId: `line-${at}`, erpItemCode: found.items[0].itemCode, itemName: found.items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', rfqVendorStatuses: [...rfqOf(1000 + at).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + at}-${id}`, vendorId: id, vendorName: nameOf(id), status })) }] } })
   }
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages)?)?$/)
@@ -563,7 +564,7 @@ createServer(async (req, res) => {
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }
 
-  if (/^\/api\/v1\/(executions$|mail-|draft-versions\/|rfqs\/|rfq-vendors\/|received-messages\/)/.test(url.pathname)) {
+  if (/^\/api\/v1\/(executions$|mail-|draft-versions\/|rfqs\/|rfq-vendors\/|received-messages(\/|$))/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
     if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')

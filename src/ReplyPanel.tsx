@@ -43,7 +43,8 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     setState('loading')
     api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then(
       (list) => {
-        setReplies(newestFirst(list).map((r) => r.processStatus === 'LINK_WAIT' && attributed.has(r.mailMessageId) ? { ...r, processStatus: 'LINKED' } : r))
+        // 늦은 조회면 다른 업체에 연결한 회신은 빼고 이 업체에 연결한 회신은 연결된 것으로 보임
+        setReplies(newestFirst(list).filter((r) => attributed.get(r.mailMessageId)?.includes(rfqVendorId) !== false).map((r) => r.processStatus === 'LINK_WAIT' && attributed.has(r.mailMessageId) ? { ...r, processStatus: 'LINKED' } : r))
         setGone(undefined)
         setState('done')
         if (veiled.current) onChanged()
@@ -101,7 +102,10 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     setAnswer(e.code === 'NOT_FOUND' ? {} : { error: e.message })
     if (goneOf(e, '')) reread() // 회신도 볼 수 없게 됐는지 확인함
   }
-  useEffect(() => void follow(), [])
+  useEffect(() => {
+    void follow()
+    for (const { done } of linking.values()) void done.then(() => setTries((n) => n + 1)) // 연결하는 중에 읽은 목록은 연결 전의 것일 수 있음
+  }, [])
 
   return (
     <Panel title="업체 회신" onClose={onClose}>
@@ -150,6 +154,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut
   const type = unlinked ? reply.subject || '제목 없음' : typeOf(reply)
   const when = receivedOf(reply.receivedAt)
   const linkable = reply.processStatus === 'LINK_WAIT' && !readOnly
+  useEffect(() => void linking.get(reply.mailMessageId)?.done.then(({ to, error, signedOut }) => signedOut ? onSignedOut() : !error && onChanged(to)), [])
   const label = open ? '본문 접기' : linkable ? '본문 보고 연결하기' : '본문 보기'
 
   useEffect(() => {

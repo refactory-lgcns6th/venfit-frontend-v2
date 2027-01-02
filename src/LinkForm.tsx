@@ -10,7 +10,7 @@ type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; he
 type Done = { to?: string[] | string; error?: string; signedOut?: true }
 // 연결하거나 빼는 중인 회신. 패널이나 화면을 새로 열어도 진행과 결과를 이어 보고, 끝나기 전에 다른 곳에 연결하지 않게 함
 export const linking = new Map<string, { what: string; removing: boolean; done: Promise<Done> }>()
-export const attributed = new Set<string>() // 연결된 회신. 되돌릴 수 없으므로 늦은 조회에 연결 전으로 나와도 다시 묻지 않음
+export const attributed = new Map<string, string[] | undefined>() // 연결된 회신과 연결한 업체(모르면 비움). 되돌릴 수 없으므로 늦은 조회에 연결 전으로 나와도 다시 묻지 않음
 
 // 어느 견적요청의 회신인지 담당자가 정함(U-062). 아닌 후보는 뺄 수 있음(U-149). 후보가 없으면 구매요청 번호로 찾아 고름
 export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onSignedOut }: Props) {
@@ -47,7 +47,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
 
   // ALREADY_ATTRIBUTED. 어디에 연결됐는지 읽지 못해도 회신은 다시 읽음
   const already = async (): Promise<Done> => {
-    attributed.add(mailMessageId)
+    attributed.set(mailMessageId, undefined)
     try {
       const { rfqVendorId } = await api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(mailMessageId)}`)
       return { to: linkedAt(rfqVendorId, [...candidates.map((c) => ({ ...c, item: items?.get(c.rfqId) })), ...found]) }
@@ -57,11 +57,14 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   }
 
   const run = (what: string, removing: boolean, work: () => Promise<Done>, refused: (e: ApiError) => Done) => {
-    const done = work().catch((e: ApiError) => e.code === 'ALREADY_ATTRIBUTED' ? already() : e.code === 'AUTH_REQUIRED' ? { signedOut: true } as Done : refused(e)).finally(() => linking.delete(mailMessageId))
+    const done = work().catch((e: ApiError): Done | Promise<Done> => e.code === 'ALREADY_ATTRIBUTED' ? already() : e.code === 'AUTH_REQUIRED' ? { signedOut: true }
+      : e.code !== 'NOT_FOUND' && goneOf(e, '') ? { to: `${removing ? '후보에서 빼지' : '연결하지'} 못했어요. ${e.message}` } // 본문도 볼 수 없게 됐는지 다시 읽어 확인함
+      : refused(e)).finally(() => linking.delete(mailMessageId))
     linking.set(mailMessageId, { what, removing, done })
-    void follow()
+    void follow(true)
   }
-  const follow = async () => {
+  // 이어 보는 결과는 본문이 늦게 와도 알 수 있게 ReplyItem이 받음
+  const follow = async (own?: true) => {
     const doing = linking.get(mailMessageId)
     if (!doing) return
     setSaving(doing.what)
@@ -69,7 +72,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     setError(undefined)
     const { to, error, signedOut } = await doing.done
     if (signedOut) return onSignedOut()
-    if (!error) return onLinked(to)
+    if (!error) return own && onLinked(to)
     setError(error)
     setSaving(undefined)
   }
@@ -80,7 +83,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     if (saving || missing) return
     run('연결하고 있어요.', false, async () => {
       await api('POST', `/received-messages/${encodeURIComponent(mailMessageId)}/links`, { body: { rfqVendorIds: picked, replyType: type } })
-      attributed.add(mailMessageId)
+      attributed.set(mailMessageId, picked)
       return { to: picked }
     }, (e) => e.code === 'NOT_FOUND' ? {} /* 다른 담당자가 먼저 연결해 볼 수 없게 됨 */ : { error: unsure(e) ? '연결됐는지 확인하지 못했어요. 다시 눌러도 두 번 연결되지 않아요.' : e.message })
   }
@@ -99,6 +102,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
     }, (e) => e.code === 'NOT_FOUND' ? { to: '후보에서 빼지 못했어요. 그사이 연결됐거나 담당자가 바뀌었을 수 있어요.' } : { error: unsure(e) ? '후보에서 뺐는지 확인하지 못했어요. 다시 빼도 결과가 같아요.' : e.message })
   }
 
+  const choosing = !!items && !!(candidates.length || found.length)
   const status = (
     <>
       {saving && <p className="muted">{saving}</p>}
@@ -111,13 +115,13 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       <div role="status" className="panel-state">
         {!items && !failed && <p className="muted">후보의 품목을 불러오고 있어요.</p>}
         {failed && <p className="err">후보의 품목을 불러오지 못했어요.</p>}
-        {removing && status}
+        {(removing || !choosing) && status}
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {!candidates.length && (
         <FindRfq onFound={(next) => setFound((old) => mergeFound(old, next, pickedNow.current))} onSignedOut={onSignedOut} />
       )}
-      {items && !!(candidates.length || found.length) && (
+      {choosing && (
         // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음
         <form className="link-form" aria-label="견적요청에 연결" onSubmit={(e) => e.preventDefault()}>
           <fieldset disabled={!!saving}>

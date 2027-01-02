@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError, goneOf, type Gone } from './api'
 import { Card } from './Card'
+import { legalOf, legalRefusedOf } from './legal'
+import { LegalCard, LegalResult } from './LegalCard'
 import { checkedOf, editOf, failedWith, isBehind, isCurrent, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, resolutionOf, resolvedOf, sentOf, unresolvedOf, withDecision, withSaved, type Edit, type Found, type Mail, type Result, type Send } from './mail'
 import { Panel } from './Panel'
 import { ResolveForm } from './ResolveForm'
@@ -45,6 +47,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   const [found, setFound] = useState<Found | undefined>(() => JSON.parse(unsentOf(empNo, `${path}/resolve`) || 'null') ?? undefined) // 직접 정하는 발송 결과
   const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
   const [said, setSaid] = useState<Said>()
+  const [reviewing, setReviewing] = useState(false) // 법률 근거를 검토하는 중
   const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
   const [ask, setAsk] = useState<{ title: string; text: string; yes: string; at: number; path?: string; go: (reason: string) => void }>() // path가 있으면 그 이름으로 남겨 둔 사유도 받음
   const [reason, setReason] = useState('')
@@ -168,6 +171,13 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
     return { text: '내용을 확인했다고 저장했어요.', mail: { ...m, fallbackAckAt } }
   }, ({ code, message }) => code === 'VERSION_MISMATCH' ? '그사이 메일이 바뀌었어요. 지금 내용을 다시 확인해 주세요.' : message)
 
+  // U-080
+  const ackLegal = (m: Mail, note: string) => run('저장하고 있어요.', async () => {
+    await api('POST', `${path}/legal-review/acknowledge`, { body: { versionNo: m.versionNo, payloadHash: m.payloadHash, ...(note && { note }) } })
+    keepUnsent(empNo, `${path}/legal-review`, '')
+    return { text: '사유를 확인했다고 저장했어요. 메일은 아직 나가지 않았어요.', mail: { ...m, status: 'APPROVAL_WAIT' } }
+  }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : legalRefusedOf(e).text)
+
   // U-054
   const approve = (m: Mail) => run('메일을 보내고 있어요.', async () => {
     const about = keyOf(m)
@@ -260,6 +270,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
       {onlyPanel && again && <button type="button" className="btn btn-sec" disabled={locked} onClick={reread}>다시 확인</button>}
       {mail?.payloadHash && <div className="doc"><p><b>{mail.subject}</b></p><p>{mail.body}</p></div>}
       {!!mail?.attachments.length && <p className="muted">첨부 {mail.attachments.length}개</p>}
+      {onlyPanel && mail?.legalReview && <section className="panel-part"><h3 className="panel-sec">법률 근거 검토</h3><LegalResult review={mail.legalReview} /></section>}
     </Panel>
   )
   if (onlyPanel) return full
@@ -268,6 +279,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   // 한글을 조합하는 중이거나 길게 누른 Enter로 저장되지 않게 함
   const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.repeat || e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }
   const word = said && !(mail && state === 'done' && (outdated(mail, said) || said.revoking && noticeOf(mail).unsent)) ? said : undefined
+  const legal = mail && legalOf(mail)
   const told = (
     <div className="card-note" ref={live} role="status">
       {word && <p className={word.error ? 'err' : undefined}>{word.text}</p>}
@@ -281,6 +293,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
       {notice?.unsent && last && notSent(last.status) && !word && !doing && <p className="err">지난번에 승인한 메일은 나가지 않았어요.</p>}
       {unwritten && !doing && <p>아직 다 쓰지 못한 초안이에요. 다시 확인해도 그대로면 {what === '협상' ? '협상 목표' : '업체 회신의 견적 내용'}에서 다시 만들어 주세요.</p>}
       {what === '견적요청' && notice?.empty && !doing && <p>아직 내용이 없는 초안이에요. 이 업체를 견적요청 대상에서 뺐다가 다시 골라 주세요.</p>}
+      {writable && !editing && !doing && (legal?.asking || legal?.needsAck) && <p>아래에서 법률 근거 검토를 마쳐야 보낼 수 있어요.</p>}
       {notice?.hold && <p>보류 중이에요. 사유: {notice.hold}</p>}
       {over && !closed && !word?.error && notice?.unsent && <p>ERP에서 종결된 구매요청이라 이 메일은 보낼 수 없어요.</p>}
       {writable && notice?.rejected && <p>거절한 초안이에요. 고쳐서 저장하면 다시 승인할 수 있어요.</p>}
@@ -290,65 +303,71 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
     </div>
   )
   return (
-    <Card title={editing ? `${name} · 메일 고치기` : title} meta={notice && !notice.empty && (editing ? `v${mail!.versionNo} · 저장 전` : notice.status)} box={box} linked={opened}
-      end={mail?.payloadHash && <button type="button" className="link" aria-pressed={opened} aria-label={`${title} 전문 보기`} onClick={(e) => onOpen(e.currentTarget)}>{opened ? '오른쪽에 전문' : '전문 보기'}</button>}>
-      {editing ? (
-        <form className="act" aria-label={`${name} 메일 고치기`} onSubmit={(e) => { e.preventDefault(); if (!locked) save(mail!, editing) }}>
-          <div className="card-body stack">
-            <div className="field"><label htmlFor={id + 'to'}>받는 사람</label><input {...field('to')} type="email" required={!!mail!.to.length} autoComplete="off" onKeyDown={noEnter} /></div>
-            <div className="field"><label htmlFor={id + 'subject'}>제목</label><input {...field('subject')} required autoComplete="off" onKeyDown={noEnter} /></div>
-            <div className="field"><label htmlFor={id + 'body'}>본문</label><textarea {...field('body')} required rows={12} /></div>
-          </div>
-          {told}
-          <div className="card-foot">
-            <button type="submit" className="btn btn-pri" disabled={locked || !editing.subject.trim() || !editing.body.trim()}>저장</button>
-            <button type="button" className="btn btn-sec" disabled={!!doing} onClick={() => { change(); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치지 않기</button>
-            <span className="note">저장한 뒤 승인해야 메일이 나가요.</span>
-          </div>
-        </form>
-      ) : (
-        <div className="act">
-          {mail?.payloadHash && (
-            <dl className="card-body kv">
-              <dt>받는 사람</dt><dd>{mail.to.join(', ') || <span className="v warn">확인 필요</span>}{notice!.recipient && <small>{notice!.recipient}</small>}</dd>
-              <dt>제목</dt><dd>{mail.subject}</dd>
-              <dt>본문</dt><dd>{mail.body.split('\n').find((l) => l.trim())}</dd>
-            </dl>
-          )}
-          {told}
-          <div className="card-foot">
-            {again && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus({ preventScroll: true }); reread() }}>다시 확인</button>}
-            {writable && notice?.needsAck && !notice.empty && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => acknowledge(mail!)}>내용을 확인했어요</button>}
-            {writable && notice?.sendable && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => confirm('이 메일을 보낼까요?', `${mail!.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => approve(mail!))}>승인하고 보내기</button>}
-            {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => check(mail!, last)}>발송 결과 확인</button>}
-            {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => decide('revoke', mail!, `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
-            {resolvable && !deciding && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => { onStay(); changeFound({ of: last.executionId, sentAt: '', messageId: '', closed: false, note: '' }); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>결과 직접 정하기</button>}
-            {writable && notice?.editable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { onStay(); write(editOf(mail!)); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치기</button>}
-            {writable && notice?.rejectable && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => decide('reject', mail!, path, { reason }), `${path}/reject`)}>거절하기</button>}
-          </div>
-          {deciding && last && <ResolveForm name={name} send={last} found={deciding} doing={!!doing} locked={stale} onChange={changeFound} onSave={() => resolve(mail!, last, deciding)} onClose={() => { changeFound(); box.current!.focus({ preventScroll: true }) }} />}
-        </div>
-      )}
-      {full}
-      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={() => setAsk(undefined)}>
-        <h2 id={id + 'ask'}>{ask?.title}</h2>
-        <p>{ask?.text}</p>
-        <form onSubmit={(e) => {
-          e.preventDefault()
-          if (Date.now() - ask!.at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
-          sure.current!.close()
-          ask!.go(reason.trim())
-        }}>
-          {ask?.path && (
-            <div className="field">
-              <label htmlFor={id + 'why'}>사유</label>
-              <input id={id + 'why'} value={reason} required autoFocus autoComplete="off" onChange={(e) => { setReason(e.target.value); keepUnsent(empNo, ask.path, e.target.value) }} onKeyDown={noEnter} />
+    <>
+      <Card title={editing ? `${name} · 메일 고치기` : title} meta={notice && !notice.empty && (editing ? `v${mail!.versionNo} · 저장 전` : notice.status)} box={box} linked={opened}
+        end={mail?.payloadHash && <button type="button" className="link" aria-pressed={opened} aria-label={`${title} 전문 보기`} onClick={(e) => onOpen(e.currentTarget)}>{opened ? '오른쪽에 전문' : '전문 보기'}</button>}>
+        {editing ? (
+          <form className="act" aria-label={`${name} 메일 고치기`} onSubmit={(e) => { e.preventDefault(); if (!locked) save(mail!, editing) }}>
+            <div className="card-body stack">
+              <div className="field"><label htmlFor={id + 'to'}>받는 사람</label><input {...field('to')} type="email" required={!!mail!.to.length} autoComplete="off" onKeyDown={noEnter} /></div>
+              <div className="field"><label htmlFor={id + 'subject'}>제목</label><input {...field('subject')} required autoComplete="off" onKeyDown={noEnter} /></div>
+              <div className="field"><label htmlFor={id + 'body'}>본문</label><textarea {...field('body')} required rows={12} /></div>
             </div>
-          )}
-          <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
-          <button type="submit" className="btn btn-pri" disabled={!!ask?.path && !reason.trim()}>{ask?.yes}</button>
-        </form>
-      </dialog>
-    </Card>
+            {told}
+            <div className="card-foot">
+              <button type="submit" className="btn btn-pri" disabled={locked || !editing.subject.trim() || !editing.body.trim()}>저장</button>
+              <button type="button" className="btn btn-sec" disabled={!!doing} onClick={() => { change(); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치지 않기</button>
+              <span className="note">저장한 뒤 승인해야 메일이 나가요.</span>
+            </div>
+          </form>
+        ) : (
+          <div className="act">
+            {mail?.payloadHash && (
+              <dl className="card-body kv">
+                <dt>받는 사람</dt><dd>{mail.to.join(', ') || <span className="v warn">확인 필요</span>}{notice!.recipient && <small>{notice!.recipient}</small>}</dd>
+                <dt>제목</dt><dd>{mail.subject}</dd>
+                <dt>본문</dt><dd>{mail.body.split('\n').find((l) => l.trim())}</dd>
+              </dl>
+            )}
+            {told}
+            <div className="card-foot">
+              {again && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { box.current!.focus({ preventScroll: true }); reread() }}>다시 확인</button>}
+              {writable && notice?.needsAck && !notice.empty && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => acknowledge(mail!)}>내용을 확인했어요</button>}
+              {writable && notice?.sendable && !reviewing && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => confirm('이 메일을 보낼까요?', `${mail!.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => approve(mail!))}>승인하고 보내기</button>}
+              {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => check(mail!, last)}>발송 결과 확인</button>}
+              {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => decide('revoke', mail!, `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
+              {resolvable && !deciding && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => { onStay(); changeFound({ of: last.executionId, sentAt: '', messageId: '', closed: false, note: '' }); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>결과 직접 정하기</button>}
+              {writable && notice?.editable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { onStay(); write(editOf(mail!)); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치기</button>}
+              {writable && notice?.rejectable && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => decide('reject', mail!, path, { reason }), `${path}/reject`)}>거절하기</button>}
+            </div>
+            {deciding && last && <ResolveForm name={name} send={last} found={deciding} doing={!!doing} locked={stale} onChange={changeFound} onSave={() => resolve(mail!, last, deciding)} onClose={() => { changeFound(); box.current!.focus({ preventScroll: true }) }} />}
+          </div>
+        )}
+        {full}
+        <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={() => setAsk(undefined)}>
+          <h2 id={id + 'ask'}>{ask?.title}</h2>
+          <p>{ask?.text}</p>
+          <form onSubmit={(e) => {
+            e.preventDefault()
+            if (Date.now() - ask!.at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
+            sure.current!.close()
+            ask!.go(reason.trim())
+          }}>
+            {ask?.path && (
+              <div className="field">
+                <label htmlFor={id + 'why'}>사유</label>
+                <input id={id + 'why'} value={reason} required autoFocus autoComplete="off" onChange={(e) => { setReason(e.target.value); keepUnsent(empNo, ask.path, e.target.value) }} onKeyDown={noEnter} />
+              </div>
+            )}
+            <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
+            <button type="submit" className="btn btn-pri" disabled={!!ask?.path && !reason.trim()}>{ask?.yes}</button>
+          </form>
+        </dialog>
+      </Card>
+      {!gone && legal?.shown && (
+        <LegalCard key={mail!.draftVersionId} empNo={empNo} name={name} path={path} mail={mail!} writable={writable && !editing} locked={stale} onReviewing={setReviewing} onAccepted={() => setMail((m) => m && { ...m, status: 'LEGAL_REVIEW', legalReview: null })} onChanged={() => setTries((n) => n + 1)}
+          onRefused={(text) => setSaid({ text, error: true })} onAck={(note) => ackLegal(mail!, note)} onLeave={() => box.current?.focus({ preventScroll: true })} onStay={() => { onStay(); setSaid(undefined) }} onSignedOut={onSignedOut} />
+      )}
+    </>
   )
 }

@@ -1,4 +1,5 @@
 import type { ApiError } from './api'
+import type { Review } from './legal'
 import { unsure } from './select.ts'
 import { beforeRecord } from './task.ts'
 
@@ -21,7 +22,7 @@ export type Mail = {
   fallbackAckAt: string | null
   approvals: { approvalId: string; decision: string; approvedPayloadHash: string }[]
   priceCutRequested: boolean
-  legalReview: unknown
+  legalReview: Review | null
 }
 
 // U-117의 발송 이력
@@ -42,13 +43,13 @@ export const isSaved = (m: Mail, e: Edit) => m.payloadHash !== e.base && (m.to[0
 export const isBehind = (m: Mail, known: Mail) => {
   const has = (list: Mail['approvals'], { approvalId }: Mail['approvals'][number]) => list.some((a) => a.approvalId === approvalId)
   return m.versionNo < known.versionNo || m.versionNo === known.versionNo && (
-    !!known.fallbackAckAt && !m.fallbackAckAt || known.approvals.some((a) => !has(m.approvals, a))
+    !!known.fallbackAckAt && !m.fallbackAckAt || m.status === 'ACK_WAIT' && known.status === 'APPROVAL_WAIT' && !!known.legalReview && m.legalReview?.reasonText === known.legalReview.reasonText || known.approvals.some((a) => !has(m.approvals, a))
     || m.status === 'EXECUTING' && known.status !== 'EXECUTING' && m.approvals.every((a) => has(known.approvals, a))) // 결과가 나온 발송이 아직 발송 중으로 옴
 }
 
 // 응답을 반영한 메일. 다시 읽을 때까지 보여 줌. 앞 판의 확인과 승인 기록은 새 판에 쓰지 않음
 export const withSaved = (m: Mail, { to, subject, body }: Edit, { versionNo, payloadHash }: Pick<Mail, 'versionNo' | 'payloadHash'>): Mail =>
-  ({ ...m, versionNo, payloadHash, ...(to && to !== m.to[0] && { to: [to], recipientCheck: null }), subject, body, status: 'APPROVAL_WAIT', needsReapproval: false, fallbackAckAt: null })
+  ({ ...m, versionNo, payloadHash, ...(to && to !== m.to[0] && { to: [to], recipientCheck: null }), subject, body, status: 'APPROVAL_WAIT', needsReapproval: false, fallbackAckAt: null, legalReview: null })
 export const withDecision = (m: Mail, status: string, approvalId: string, decision: string): Mail =>
   ({ ...m, status, needsReapproval: false, approvals: [{ approvalId, decision, approvedPayloadHash: m.payloadHash! }, ...m.approvals] })
 

@@ -10,7 +10,8 @@ const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
-export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
+export function NotificationPanel({ onChoose, onOpen, onDetail, onSignedOut }: {
+  onChoose: () => void // 앞 알림이 기다리던 견적은 열지 않음
   onOpen: (conversationId: string, aim?: Aim) => void
   onDetail: (detail: AlertDetail) => void // 보던 대화 옆에 엶
   onSignedOut: () => void
@@ -115,6 +116,7 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
 
   const choose = (n: Notification) => {
     finding.current?.abort()
+    onChoose()
     setNotes([])
     setToasts((all) => all.filter((t) => t.notificationId !== n.notificationId))
     if (!n.readAt) {

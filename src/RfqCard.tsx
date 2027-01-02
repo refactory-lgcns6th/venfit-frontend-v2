@@ -66,11 +66,11 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
     if (!aim || aimed.current === aim) return
     if (!vendors.some((v) => v.mailed && v.rfqVendorId === aim.rfqVendorId)) {
       if (sync === 'reading') waited.current = { aim, panel: waited.current?.aim === aim ? waited.current.panel : panel }
-      else if (sync === 'done' && waited.current?.aim === aim) aimed.current = aim // 새로 읽어도 없음
+      else if (waited.current?.aim === aim) aimed.current = aim // 새로 읽어도 없거나 읽지 못함. 나중에 저절로 열리지 않게 함
       return
     }
     aimed.current = aim
-    if (waited.current?.aim === aim && panel !== waited.current.panel) return // 기다리는 사이 연 패널은 그대로 둠
+    if (panel && waited.current?.aim === aim && panel !== waited.current.panel) return // 기다리는 사이 연 패널은 그대로 둠
     opener.current = null
     setTarget(aim)
     onPanel(replyKey(aim.rfqVendorId))

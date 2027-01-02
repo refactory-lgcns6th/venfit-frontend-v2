@@ -91,7 +91,7 @@ export function App() {
         <Shell
           me={me}
           onNewChat={channel && (() => open())}
-          alerts={channel === 'BUYER' && <NotificationPanel onOpen={(id, aim) => { setAlerted((n) => n + 1); open(id); setChat((c) => ({ ...c, aim })) }} onDetail={(detail) => setChat((c) => ({ ...c, detail: { ...detail, nth: (c.detail?.nth ?? 0) + 1 } }))} onSignedOut={signedOut} />}
+          alerts={channel === 'BUYER' && <NotificationPanel onChoose={() => setChat((c) => ({ ...c, aim: undefined }))} onOpen={(id, aim) => { setAlerted((n) => n + 1); open(id); setChat((c) => ({ ...c, aim })) }} onDetail={(detail) => setChat((c) => ({ ...c, detail: { ...detail, nth: (c.detail?.nth ?? 0) + 1 } }))} onSignedOut={signedOut} />}
           list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
           foot={<MirrorStatus changes={`${chat.opened} ${turns}`} onSignedOut={signedOut} />}
           onLogout={logout}

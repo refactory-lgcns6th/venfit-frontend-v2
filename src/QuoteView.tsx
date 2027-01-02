@@ -71,8 +71,8 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
   useEffect(() => {
     if (!spot.current || landed.current === aim) return
     landed.current = aim
-    const panel = spot.current.closest('.panel')!
-    if (panel !== document.activeElement && panel.contains(document.activeElement)) return // 기다리는 사이 패널에서 다른 일을 시작함
+    const at = document.activeElement
+    if (at?.closest('.panel') && !at.matches('.panel, .panel-sum')) return // 기다리는 사이 패널에서 다른 일을 시작함
     spot.current.scrollIntoView()
     if (!isBusy()) spot.current.focus({ preventScroll: true })
   }, [quotes, aim])

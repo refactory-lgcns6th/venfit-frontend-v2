@@ -76,7 +76,7 @@ export function FixForm({ empNo, quote, closed, ...on }: Props) {
                   <option value="CALENDAR_DAYS">달력일</option>
                 </select>
               ) : (
-                <input id={id + 'value'} type={['deliveryDate', 'validUntil'].includes(fix.name) ? 'date' : 'text'} inputMode={['finalAmount', 'unitPrice', 'quotedQty', 'moq', 'leadTimeDays'].includes(fix.name) ? 'decimal' : undefined} autoComplete="off" value={fix.value} readOnly={saving} onChange={(e) => change({ ...fix, value: e.target.value })} />
+                <input id={id + 'value'} type={['deliveryDate', 'validUntil'].includes(fix.name) ? 'date' : 'text'} inputMode={['finalAmount', 'unitPrice', 'quotedQty', 'moq', 'leadTimeDays'].includes(fix.name) ? 'decimal' : undefined} autoComplete="off" value={fix.value} readOnly={saving} onChange={(e) => change({ ...fix, value: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }} />
               )}
               {['deliveryDate', 'leadTimeDays'].includes(fix.name) && <p className="muted">납기일과 납기 일수는 확인한 쪽만 남아요.</p>}
               {fix.name === 'leadTimeBasis' && quote.deliveryDate && quote.leadTimeDays != null && <p className="muted">확인하면 납기 일수를 쓰고 납기일은 비워요.</p>}

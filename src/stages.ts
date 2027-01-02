@@ -29,3 +29,9 @@ export function stagesOf({ status, stage }: Pick<Progress, 'status' | 'stage'>) 
   const at = Object.keys(BUYING).indexOf(stage!)
   return status === 'REGISTERED' && (stage === null || at >= 0) ? { steps: Object.values(BUYING), done: at + 1 } : undefined
 }
+
+// 구매요청 상세(U-021)의 품목마다 마지막으로 끝낸 단계. 추천이 끝나기 전에는 추천 실행의 상태를 봄
+const RUN: Record<string, string> = { FAILED: '업체 추천 실패', STOPPED: '업체 추천 중단', DONE: '업체 추천 완료' }
+export const progressOf = ({ stage, evalRunStatus }: { stage?: string | null; evalRunStatus?: string | null }) =>
+  stage === null ? evalRunStatus ? RUN[evalRunStatus] ?? '업체 추천 진행 중' : '업체 추천 완료 전'
+    : stage && stage in BUYING ? `${BUYING[stage as keyof typeof BUYING]} 완료` : '진행 단계를 확인할 수 없어요.'

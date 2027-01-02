@@ -30,18 +30,18 @@ for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라�
   const lastActiveAt = new Date(Date.now() - (i + 1) * 7 * 3600_000).toISOString()
   const registered = i % 5 !== 1
   if (i === 6 || i === 7) paused.add(conversationId)
-  summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
+  summaries.set(conversationId, { conversationId, lastActiveAt, isReadOnly: i % 7 === 6, linkStatus: registered ? 'LINKED' : 'BEFORE_REGISTRATION', prNos: registered ? [`PR-2026-${i === 12 ? 1002 : 1000 + i}`] : [], items: [{ itemCode: `VDF-${100 + i}`, itemName }], hasActiveWork: i % 3 !== 2 && i % 7 !== 6 })
   chats.set(conversationId, [{ chatMessageId: randomUUID(), turnId: conversationId, role: 'USER', content: `${itemName} 견적을 알려 주세요`, refs: null, createdAt: lastActiveAt }, { chatMessageId: randomUUID(), turnId: conversationId, role: 'ASSISTANT', content: '가짜 응답이에요.', refs: null, createdAt: lastActiveAt }])
 }
 // 알림. 40초마다 하나씩 새로 옴. MOCK_ALERTS=empty면 없음, partial이면 일부 실패, error면 조회 실패
-type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[] } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
-const kinds: [string, string, ...number[]][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 세라믹 히터의 납품 장소를 물었습니다.', 2], ['NEW_PR', '품목이 2개인 구매요청이 등록됐습니다.', 3, 4], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.']]
+type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[]; draftId?: string } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
+const kinds: [string, string, ...number[]][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 세라믹 히터의 납품 장소를 물었습니다.', 2], ['NEW_PR', '품목이 2개인 구매요청이 등록됐습니다.', 3, 4], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.'], ['HUMAN_REVIEW', 'ERP 전송 결과를 확인해 주세요.', 2, 12]]
 const alerts: Alert[] = []
 const streams = new Set<ServerResponse>()
 const alertMode = process.env.MOCK_ALERTS
 const notify = (at: number) => {
   const [kind, message, ...lines] = kinds[alerts.length % kinds.length]
-  const alert: Alert = { notificationId: randomUUID(), kind, message, targetRef: lines.length ? { purchaseRequestLineIds: lines.map((i) => `line-${i}`) } : null, ...(lines.length && { purchaseRequestId: `pr-${lines[0]}` }), createdAt: new Date(at).toISOString(), readAt: null }
+  const alert: Alert = { notificationId: randomUUID(), kind, message, targetRef: lines.length ? { purchaseRequestLineIds: lines.map((i) => `line-${i}`), ...(kind === 'HUMAN_REVIEW' && { draftId: `erp-${lines[0]}` }) } : null, ...(lines.length && { purchaseRequestId: `pr-${lines[0]}` }), createdAt: new Date(at).toISOString(), readAt: null }
   alerts.unshift(alert)
   for (const s of streams) s.write(`event: ${kind}\nid: ${alert.notificationId}\ndata: ${JSON.stringify(alert)}\n\n`)
 }
@@ -363,7 +363,7 @@ createServer(async (req, res) => {
     const at = Number(pr[1]) % 1000 // 번호로 찾은 ID는 pr-1002, 할 일 목록의 ID는 pr-2임
     const found = [...summaries.values()][at]
     if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')
-    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, lines: [{ purchaseRequestLineId: `line-${at}`, erpItemCode: found.items[0].itemCode, itemName: found.items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', rfqVendorStatuses: [...rfqOf(1000 + at).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + at}-${id}`, vendorId: id, vendorName: nameOf(id), status })) }] } })
+    return json(200, { data: { purchaseRequestId: `pr-${at}`, erpPrNo: `PR-2026-${1000 + at}`, asOf: new Date().toISOString(), lines: (at === 3 ? [3, 4] : at === 2 ? [2, 12] : [at]).map((i, k) => ({ purchaseRequestLineId: `line-${i}`, lineNo: k + 1, erpItemCode: `VDF-${100 + i}`, itemName: [...summaries.values()][i].items[0].itemName, requestedQty: '100.000', requestedUom: 'EA', stage: k ? null : 'RFQ', evalRunStatus: k ? 'EVALUATING' : 'DONE', onHold: false, rfqVendorStatuses: [...rfqOf(1000 + at).made].map(([id, status]) => ({ rfqVendorId: `rv-${1000 + at}-${id}`, vendorId: id, vendorName: nameOf(id), status })) })) } })
   }
 
   const chat = url.pathname.match(/^\/api\/v1\/chat\/sessions(?:\/([^/]+)(\/messages|\/resume)?)?$/)

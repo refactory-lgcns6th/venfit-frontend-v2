@@ -3,14 +3,15 @@ import { api, apiPage, type ApiError, type Conversation } from './api'
 import { type ConversationSummary } from './conversations'
 import { whenOf } from './format'
 import { IconBell } from './Icons'
-import { cursorAfter, isMany, KINDS, lineOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Notification } from './notifications'
+import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type AlertDetail, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
-export function NotificationPanel({ onOpen, onSignedOut }: {
+export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
   onOpen: (conversationId: string) => void
+  onDetail: (detail: AlertDetail) => void // 보던 대화 옆에 엶
   onSignedOut: () => void
 }) {
   const [list, setList] = useState<Notification[]>([])
@@ -123,20 +124,27 @@ export function NotificationPanel({ onOpen, onSignedOut }: {
     }
     void find(n)
   }
+  const show = (detail: AlertDetail) => {
+    panel.current!.hidePopover()
+    onDetail(detail)
+  }
   // 알림에 대화 ID가 없어 PR 번호와 품목으로 찾음. 찾는 동안 목록을 닫거나 창을 열거나 다른 화면으로 가면 그만둠
   const find = async (n: Notification) => {
     const { signal } = (finding.current = new AbortController())
     if (!n.purchaseRequestId) return
+    const many = manyOf(n)
+    if (many) return show(many)
     const here = location.pathname
     const lineId = lineOf(n)
     const left = () => signal.aborted || location.pathname !== here || !!document.querySelector('dialog[open]')
     try {
       const pr = await api<Parameters<typeof searchOf>[1]>('GET', `/purchase-requests/${encodeURIComponent(n.purchaseRequestId)}`, { signal })
-      const page = isMany(n) ? undefined : await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
-      const reads = page && page.items.length > 1 && lineId ? await Promise.allSettled(page.items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))) : []
+      const page = await apiPage<ConversationSummary>(`/chat/sessions?${new URLSearchParams(searchOf(lineId, pr))}`, { signal })
+      const reads = page.items.length > 1 && lineId ? await Promise.allSettled(page.items.map((c) => api<Conversation>('GET', `/chat/sessions/${encodeURIComponent(c.conversationId)}`, { signal }))) : []
       if (left()) return
-      const result = resultOf(pr.erpPrNo, lineId, page, reads)
+      const result = resultOf(pr.erpPrNo, lineId, page, reads, n.targetRef?.draftId)
       if ('note' in result) return setNotes((all) => [...all, result.note])
+      if ('detail' in result) return show(result.detail)
       panel.current!.hidePopover()
       ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
       onOpen(result.open)

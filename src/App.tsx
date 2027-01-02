@@ -8,6 +8,7 @@ import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
 import { NotificationPanel } from './NotificationPanel'
+import type { AlertDetail } from './notifications'
 import { Shell } from './Shell'
 import type { Outcome } from './submit'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
@@ -20,7 +21,7 @@ const openChat = () => {
 
 export function App() {
   const [session, setSession] = useState<Session>({ at: 'loading' })
-  const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
+  const [chat, setChat] = useState<{ id?: string; opened: number; detail?: AlertDetail & { nth: number } }>({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림. detail은 알림에서 연 상세
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
   const [infos, setInfos] = useState<Record<string, ConversationSummary | null>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. null이면 찾지 못함
@@ -89,13 +90,13 @@ export function App() {
         <Shell
           me={me}
           onNewChat={channel && (() => open())}
-          alerts={channel === 'BUYER' && <NotificationPanel onOpen={(id) => { setAlerted((n) => n + 1); open(id) }} onSignedOut={signedOut} />}
+          alerts={channel === 'BUYER' && <NotificationPanel onOpen={(id) => { setAlerted((n) => n + 1); open(id) }} onDetail={(detail) => setChat((c) => ({ ...c, detail: { ...detail, nth: (c.detail?.nth ?? 0) + 1 } }))} onSignedOut={signedOut} />}
           list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
           onLogout={logout}
           error={logoutError}
         >
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} alerted={alerted} outcomes={outcomes} onOutcome={(id, now) => setOutcomes((all) => ({ ...all, [id]: { ...all[id], ...now } }))} answers={answers} onAnswered={(turnId, now) => setAnswers((all) => all[turnId]?.done ? all : { ...all, [turnId]: now })} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} summary={chat.id ? infos[chat.id] : undefined} alerted={alerted} detail={chat.detail} outcomes={outcomes} onOutcome={(id, now) => setOutcomes((all) => ({ ...all, [id]: { ...all[id], ...now } }))} answers={answers} onAnswered={(turnId, now) => setAnswers((all) => all[turnId]?.done ? all : { ...all, [turnId]: now })} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

@@ -14,7 +14,7 @@ import { BuyerHome, RequesterHome } from './FirstScreen'
 import { hideShown, holdsEnded, isHold, pressable, watchHolds, type HoldAction } from './hold'
 import { HoldCard } from './HoldForm'
 import { HoldPanel } from './HoldPanel'
-import type { AlertDetail } from './notifications'
+import type { Aim, AlertDetail } from './notifications'
 import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
@@ -54,11 +54,12 @@ type Props = {
   onAnswered: (turnId: string, answered: Answered) => void
   alerted: number // 늘어나면 보던 대화는 그대로 두고 카드만 다시 읽음
   detail?: AlertDetail & { nth: number } // 알림을 누를 때마다 바뀜
+  aim?: Aim // 알림이 가리키는 견적
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, outcomes, answers, alerted, detail, onOutcome, onAnswered, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, outcomes, answers, alerted, detail, aim, onOutcome, onAnswered, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -417,7 +418,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} panel={panel} onPanel={setPanel} onAsk={askFrom} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onLine={(read) => setStaged((old) => read instanceof Error ? missedStage(old, (read as ApiError).code) : { row: ofLine(read) })} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} aim={aim} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onLine={(read) => setStaged((old) => read instanceof Error ? missedStage(old, (read as ApiError).code) : { row: ofLine(read) })} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>{piecesOf(l.text, l.asked).map(({ text, targets }, i) => <Fragment key={i}>{(text || !i) && <p>{!i && <span className="sr">벤핏: </span>}{text}</p>}{targets && targetCard(targets, l !== lastAsked)}</Fragment>)}{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}{l.holds && pressable(l.holds).map((h) => <HoldCard key={`${h.type} ${h.target} ${h.at}`} empNo={me.empNo} action={h} newer={lastHold.get(h.target) === h ? undefined : lastHold.get(h.target)} onSignedOut={onSignedOut} />)}{l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}</div></div>)}

@@ -76,7 +76,7 @@ export function AlertPanel({ detail, onClose, onSignedOut }: { detail: AlertDeta
         </section>
       ))}
       {transfer && <div><Receipts transfer={transfer} /></div>}
-      {read && <p className="muted">{sent ? '접수 결과를 정하거나 다시 보내려면' : '품목마다 대화가 따로 있어요. 이어서 진행하려면'} 대화 찾기에서 PR 번호로 대화를 골라 주세요.</p>}
+      {read && <p className="muted">{sent ? '접수 결과를 정하거나 다시 보내려면' : '품목마다 대화가 따로 있어요. 이어서 진행하려면'} {sent && detail.here ? '대화에서 견적 비교하기를 눌러 주세요.' : '대화 찾기에서 PR 번호로 대화를 골라 주세요.'}</p>}
     </Panel>
   )
 }

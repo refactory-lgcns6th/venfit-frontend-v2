@@ -86,6 +86,6 @@ test('찾은 대화가 하나로 정해질 때만 열고, 아니면 이유를 �
 test('ERP 전송 알림은 대화를 하나로 좁힐 수 없을 때만 전송 결과를 엶', () => {
   const page = (ids: string[], partial = false) => ({ items: ids.map((conversationId) => ({ conversationId })), partial })
   assert.deepEqual(resultOf('PR-1', undefined, page(['a', 'b']), [], 'd1'), { detail: { draftId: 'd1', prNo: 'PR-1' } })
-  assert.deepEqual(resultOf('PR-1', undefined, page(['a']), [], 'd1'), { open: 'a' })
+  assert.deepEqual(resultOf('PR-1', undefined, page(['a']), [], 'd1'), { open: 'a', detail: { draftId: 'd1', prNo: 'PR-1', here: true } })
   for (const other of [page([]), page(['a', 'b'], true)]) assert.ok('note' in resultOf('PR-1', undefined, other, [], 'd1'))
 })

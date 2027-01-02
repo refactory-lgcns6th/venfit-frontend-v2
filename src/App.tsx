@@ -7,6 +7,7 @@ import type { ConversationSummary } from './conversations'
 import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
+import { MirrorStatus } from './MirrorStatus'
 import { NotificationPanel } from './NotificationPanel'
 import type { AlertDetail } from './notifications'
 import { Shell } from './Shell'
@@ -92,6 +93,7 @@ export function App() {
           onNewChat={channel && (() => open())}
           alerts={channel === 'BUYER' && <NotificationPanel onOpen={(id) => { setAlerted((n) => n + 1); open(id) }} onDetail={(detail) => setChat((c) => ({ ...c, detail: { ...detail, nth: (c.detail?.nth ?? 0) + 1 } }))} onSignedOut={signedOut} />}
           list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
+          foot={<MirrorStatus changes={`${chat.opened} ${turns}`} onSignedOut={signedOut} />}
           onLogout={logout}
           error={logoutError}
         >

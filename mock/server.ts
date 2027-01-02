@@ -123,6 +123,7 @@ const openLine = (id: string) => {
   if (!lineIdsOf(id).length) return
   const log: Message[] = [{ chatMessageId: randomUUID(), turnId: id, role: 'USER', content: `PR-2026-${id.slice(5)} 업체 추천해 줘`, refs: null, createdAt: new Date().toISOString() }, { chatMessageId: randomUUID(), turnId: id, role: 'ASSISTANT', content: '추천 결과를 정리했어요. 업체를 확인해 주세요.', refs: null, createdAt: new Date().toISOString() }]
   chats.set(id, log)
+  if (id !== 'line-1013') summaries.set(id, { conversationId: id, lastActiveAt: new Date().toISOString(), isReadOnly: false, linkStatus: 'LINKED', prNos: [`PR-2026-${id.slice(5)}`], items: [{ itemCode: id, itemName: '육각볼트 M8' }], hasActiveWork: true })
   return log
 }
 
@@ -178,6 +179,8 @@ createServer(async (req, res) => {
   }
   if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const prNo = url.searchParams.get('prNo')
+    if (prNo) return json(200, { data: /^PR-2026-\d+$/.test(prNo) && prNo !== 'PR-2026-1009' ? [{ purchaseRequestId: `pr-${prNo.slice(8)}`, erpPrNo: prNo }] : [], meta: { nextCursor: null, partial: false } }) // AI 사용량에서 PR 번호로 찾음
     await wait(300)
     if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
     const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
@@ -209,7 +212,8 @@ createServer(async (req, res) => {
       const [code, name, pr] = ['itemCode', 'itemName', 'prNo'].map((k) => url.searchParams.get(k))
       const found = [...summaries.values()].filter((s) => (!name || s.items.some((i) => i.itemName.includes(name))) && (!code || s.items.some((i) => i.itemCode === code)) && (!pr || s.prNos.includes(pr))).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
       const from = Number(url.searchParams.get('cursor') ?? 0)
-      return json(200, { data: found.slice(from, from + 10), meta: { nextCursor: from + 10 < found.length ? String(from + 10) : null, partial: process.env.MOCK_LIST === 'partial' } })
+      const to = from + Number(url.searchParams.get('limit') ?? 10)
+      return json(200, { data: found.slice(from, to), meta: { nextCursor: to < found.length ? String(to) : null, partial: process.env.MOCK_LIST === 'partial' } })
     }
     if (id === 'expired') return fail('RETENTION_EXPIRED', '보존 기간이 끝난 대화입니다.')
     const log = id === 'readonly' ? [{ chatMessageId: 'm1', turnId: 't1', role: 'USER' as const, content: '육각볼트 M8 200개가 필요해요', refs: null, createdAt: '2026-12-01T01:00:00Z' }] : chats.get(id) ?? openLine(id)
@@ -245,6 +249,28 @@ createServer(async (req, res) => {
       event('turn.completed', {})
       return res.end()
     }
+  }
+
+  // AI 사용량. line-1003은 첫 조회가 실패, line-1005는 쓰지 않음, line-1009는 볼 수 없음, line-1011은 한도와 비용을 모름, line-1014는 멈춤. line-1013은 목록에서 PR 번호를 찾지 못함
+  const metered = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)\/usage$/)
+  if (metered && req.method === 'GET') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
+    await wait(300)
+    const n = Number(metered[1])
+    if (n === 1003 && !viewed.has(metered[0])) { viewed.add(metered[0]); return fail('ERP_UNAVAILABLE', '사용량을 불러오지 못했습니다.') }
+    const known = n !== 1011
+    const stopped = n === 1014
+    return json(200, { data: {
+      perModel: n === 1005 ? [] : [
+        { modelId: 'model-large', callCount: stopped ? 40 : 12, inputTokens: 48210, outputTokens: 6120, costUsd: known ? '0.2364' : null, limitReachedAt: stopped ? new Date(Date.now() - 3600_000).toISOString() : null },
+        { modelId: 'model-small', callCount: 31, inputTokens: 20400, outputTokens: 2980, costUsd: known ? '0.0081' : null, limitReachedAt: null },
+      ],
+      totalCostUsd: n === 1005 ? '0' : known ? '0.2445' : null,
+      limits: known ? { perModel: { 'model-large': { calls: 40, tokens: 200000, costUsd: '2' } }, totalCostUsd: '3' } : null,
+      metadataCalls: n === 1005 ? [] : [{ purchaseRequestLineId: `line-${n}`, used: 1, limit: known ? 3 : null }],
+      stopped, stopReason: stopped ? 'MODEL_CALL_LIMIT' : null,
+    } })
   }
 
   const recommendation = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)\/recommendation$/)

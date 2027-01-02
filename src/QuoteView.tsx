@@ -78,7 +78,7 @@ export function QuoteView({ empNo, quoteIds, others, label, readOnly, closed, ch
             {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
             {(isRead(q) || fixable(q)) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
             {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
-            {!readOnly && <SourceForm quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && <SourceForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
           </div>
         )

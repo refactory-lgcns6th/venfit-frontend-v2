@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missedStage, ofLine, stagesOf } from './stages.ts'
+import { missedStage, ofDraft, ofLine, stagesOf } from './stages.ts'
 
 const done = (status: string, stage: string | null = null) => stagesOf({ status, stage })?.done
 
@@ -11,6 +11,19 @@ test('등록한 뒤에는 끝난 단계의 다음이 지금 단계임', () => {
 
 test('등록하기 전에는 초안의 상태로 단계를 정함', () => {
   assert.deepEqual(['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'CORRECTION_WAIT', 'SUBMITTING', 'RESULT_WAIT'].map((s) => done(s)), [0, 0, 1, 1, 2, 2])
+})
+
+test('등록한 뒤 구매 단계를 읽기 전에는 등록이 끝난 것까지만 보임', () => {
+  assert.deepEqual(stagesOf({ status: 'REGISTERED' }), { steps: ['요청 정리', '등록 확인', 'ERP 등록'], done: 3 })
+})
+
+test('초안을 다시 읽지 못하면 마지막으로 읽은 때를 함께 보이고, 끝난 상태는 그대로 둠', () => {
+  const at = '2027-01-02T03:00:00Z'
+  assert.equal(ofDraft(undefined, 'UNKNOWN', at), undefined)
+  assert.deepEqual(ofDraft('CONFIRM_WAIT', undefined, at), { row: { status: 'CONFIRM_WAIT' } })
+  assert.deepEqual(ofDraft('CONFIRM_WAIT', 'UNKNOWN', at), { row: { status: 'CONFIRM_WAIT', asOf: at }, failed: true })
+  assert.deepEqual(ofDraft('CONFIRM_WAIT', 'OUTDATED'), { row: undefined, failed: true })
+  assert.deepEqual(ofDraft('REGISTERED', 'UNKNOWN', at), { row: { status: 'REGISTERED' } })
 })
 
 test('취소되거나 삭제됐거나 모르는 단계면 단계를 보이지 않음', () => {

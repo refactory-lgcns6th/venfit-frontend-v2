@@ -21,7 +21,7 @@ export function StageBar({ read: { row, failed, gone }, onAgain }: { read: Stage
         </ol>
       )}
       {held && <span>보류 중</span>}
-      {failed && <span role="status">{row ? `${whenOf(row.asOf)} 기준 · 최신 단계를 불러오지 못했어요.` : gone?.text ?? '진행 단계를 불러오지 못했어요.'}</span>}
+      {failed && <span role="status">{row?.asOf ? `${whenOf(row.asOf)} 기준 · 최신 단계를 불러오지 못했어요.` : gone?.text ?? '진행 단계를 불러오지 못했어요.'}</span>}
       {failed && (!gone || gone.again) && <button type="button" className="link" onClick={(e) => {
         e.currentTarget.closest('main')!.querySelector<HTMLElement>('.top')!.focus() // 누른 버튼이 사라짐
         onAgain?.()
@@ -49,7 +49,7 @@ export function RequestStage({ prNo, before, changes, onSignedOut }: { prNo: str
     )
     return () => stop.abort()
   }, [prNo, changes, tries])
-  const shown = read ?? before
+  const shown = read ?? (tries ? undefined : before)
   return shown && <StageBar read={shown} onAgain={() => {
     setRead((old) => old?.row && { row: old.row })
     setTries((n) => n + 1)

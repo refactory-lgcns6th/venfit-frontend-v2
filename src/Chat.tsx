@@ -17,7 +17,7 @@ import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
 import { RequestStage, StageBar } from './StageBar'
-import { missedStage, ofLine, type StageRead } from './stages'
+import { missedStage, ofDraft, ofLine, type StageRead } from './stages'
 import { EDITABLE, FINAL, statusNow, type Outcome } from './submit'
 import { piecesOf, type Asked, type Target } from './target'
 import { UsagePanel } from './UsagePanel'
@@ -79,6 +79,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const [saving, setSaving] = useState(false)
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
+  const readAt = useRef(new Map<string, string>()) // 초안마다 최신 내용을 마지막으로 읽은 때
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
@@ -100,6 +101,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         const d = await readDraft(purchaseRequestId)
         if (d.versionNo >= versions.current.get(purchaseRequestId)! && awaited.current.get(purchaseRequestId)?.(d) !== false) {
           awaited.current.delete(purchaseRequestId)
+          readAt.current.set(purchaseRequestId, new Date().toISOString())
           return d
         }
         last = 'OUTDATED'
@@ -382,8 +384,8 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   )
   const prNo = onlyPrOf(summary)
   const newest = lines.flatMap((l) => l.drafts ?? []).at(-1)
-  const status = newest && !veiled[newest] && statusNow(drafts[newest], outcomes[newest]?.seen)
-  const drafting = status ? { row: { status, stage: null, asOf: '' } } : undefined // 이 대화에서 만드는 구매요청
+  const status = newest && !veiled[newest] ? statusNow(drafts[newest], outcomes[newest]?.seen) : undefined
+  const drafting = newest ? ofDraft(status, unread[newest], readAt.current.get(newest)) : undefined // 이 대화에서 만드는 구매요청
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
@@ -403,7 +405,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         setReads((n) => n + 1)
       }} />
         : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
-          : !summary?.prNos.length && drafting && <StageBar read={drafting} />}
+          : !summary?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}

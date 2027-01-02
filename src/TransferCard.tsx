@@ -8,7 +8,7 @@ import { excludedOf, keyFor, unsure, type Targets } from './select'
 import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
-type Done = { said?: string; error?: string } | void
+type Done = { said?: string; error?: string; unread?: string } | void
 // 품목마다 처리하는 중인 요청. 그사이 카드가 새로 나와도 끝난 뒤에 읽어 옛 목록을 승인하지 않게 함
 const running = new Map<string, { what: string; done: Promise<Done> }>()
 const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
@@ -55,6 +55,8 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         if (goneOf(e, '')) onGone()
         setStale(true)
+        setSaid(ended?.said)
+        setError(ended?.unread)
         setBusy(undefined)
       })
     return () => stop.abort()
@@ -98,6 +100,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       lost = unsure(e as ApiError)
     }
     const error = failed
+    const unread = lost ? '방금 요청이 처리됐는지도 확인하지 못했어요.' : failed // 읽지 못하면 지금 결과를 보라고 안내할 수 없음
     try {
       const now = await api<Transfer>('GET', path)
       setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
@@ -107,14 +110,14 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
       if (goneOf(e as ApiError, '')) onGone()
       setStale(true)
-      if (lost) failed = '방금 요청이 처리됐는지도 확인하지 못했어요.' // 지금 결과를 보라고 안내할 수 없음
+      failed = unread
     }
     setRound((n) => n + 1)
     const said = text ?? undefined
     setSaid(said)
     setError(failed)
     setBusy(undefined)
-    return { said, error } // 새 카드는 결과를 따로 읽으므로 처음 문구를 넘김
+    return { said, error, unread } // 새 카드는 결과를 따로 읽으므로 처음 문구를 넘김
   }
 
   // U-098. 결과만 다시 물어보고 견적을 다시 보내지 않음

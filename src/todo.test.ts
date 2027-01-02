@@ -15,7 +15,7 @@ test('기한이 급한 묶음부터 늘어놓고, 빠진 묶음은 건너뜀', (
 })
 
 test('해당 품목의 이름으로 묻는 문장을 만듦', () => {
-  assert.deepEqual(taskItem(row, pr, now), { title: '베어링 · 한빛정밀', pr: 'PR-1', sub: '업체 회신 도착', action: '회신 보기', ask: 'PR-1 베어링 한빛정밀 회신을 보여 주세요', request: row.purchaseRequestId })
+  assert.deepEqual(taskItem(row, pr, now), { id: 'REPLY_ARRIVED · p · b · 한빛정밀', title: '베어링 · 한빛정밀', pr: 'PR-1', sub: '업체 회신 도착', action: '회신 보기', ask: 'PR-1 베어링 한빛정밀 회신을 보여 주세요', request: row.purchaseRequestId })
   assert.equal(taskItem({ ...row, ...whole }, pr, now).title, '볼트 외 1개')
   assert.equal(taskItem({ ...row, type: 'NEW_KIND' }, pr, now).sub, '확인할 일')
 })
@@ -48,7 +48,7 @@ test('구매요청을 읽는 중이거나 읽지 못하면 묻지 못하게 하�
 
 test('내 요청은 마지막으로 끝난 단계를 보여 줌', () => {
   const r: MyRequest = { purchaseRequestId: 'p', erpPrNo: 'PR-1', registeredAt: '2026-12-26T03:00:00Z', itemNames: ['볼트', '너트'], stage: 'RFQ', onHold: true, asOf: '' }
-  assert.deepEqual(requestItem(r, now), { title: '볼트 외 1개', pr: 'PR-1', sub: '견적 요청 완료 · 보류 중 · 등록 12월 26일', action: '진행 보기', ask: 'PR-1 진행 상황을 알려 주세요' })
+  assert.deepEqual(requestItem(r, now), { id: 'p', title: '볼트 외 1개', pr: 'PR-1', sub: '견적 요청 완료 · 보류 중 · 등록 12월 26일', action: '진행 보기', ask: 'PR-1 진행 상황을 알려 주세요' })
   assert.equal(requestItem({ ...r, stage: null, onHold: false }, now).sub, '업체 추천 전 · 등록 12월 26일')
   assert.equal(requestItem({ ...r, deletedAt: '2026-12-27T00:00:00Z' }, now).sub, '삭제됨 · 등록 12월 26일')
 })

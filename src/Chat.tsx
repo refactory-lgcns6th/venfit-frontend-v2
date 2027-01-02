@@ -393,7 +393,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const status = newest && !veiled[newest] ? statusNow(drafts[newest], outcomes[newest]?.seen) : undefined
   const drafting = newest ? ofDraft(status, unread[newest], readAt.current.get(newest)) : undefined // 이 대화에서 만드는 구매요청
   // 만드는 중인 구매요청은 단계 표시가 상태를 알림
-  const linkless = (lineId || (channel === 'REQUESTER' && !drafting)) && (typeof summary === 'string' ? phase !== 'failed' && summary : info && linkNote(info, !!lineId))
+  const linkless = (lineId || (channel === 'REQUESTER' && lines.length > 0 && !newest)) && (typeof summary === 'string' ? summary : info && linkNote(info, !!lineId))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
@@ -403,11 +403,11 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       <header className="top" tabIndex={-1}>
         {fresh ? today() : <h1>{title}</h1>}
         {info && prOf(info) && <span className="mono">{prOf(info)}</span>}
-        {linkless && <span className="top-note" role="status">{linkless}</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'hold'} ref={holder} onClick={() => { hideShown(); setPanel(panel === 'hold' ? undefined : 'hold') }}>보류·재개</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'audit'} ref={recorder} onClick={() => setPanel(panel === 'audit' ? undefined : 'audit')}>업무 기록</button>}
       </header>
+      {linkless && <p className="top-note" role="status">{linkless}</p>}
       {channel === 'BUYER' ? lineId && staged && <StageBar read={staged} onAgain={() => {
         setStaged(staged.row && { row: staged.row })
         setReads((n) => n + 1)

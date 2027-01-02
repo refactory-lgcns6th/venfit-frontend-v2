@@ -62,9 +62,10 @@ function List({ label, items, busy, error, barred, partial, missed, none, again,
       {items.length > 0 && <h3>{label}</h3>}
       {items.length > 0 && (
         <ul>
-          {items.map(({ title, pr, sub, action, ask, request }, i) => {
+          {items.map(({ id, title, pr, sub, action, ask, request }, i) => {
             const text = <span><b>{pr && <><span className="mono">{pr}</span> </>}{title}</b><span>{sub}</span></span>
-            return <li key={i}>{ask ? <button type="button" className="todo-row" onClick={() => onAsk(ask)}>{text}<em>{action} <IconChevronRight /></em></button> : <div className="todo-row">{text}</div>}{request && <button type="button" className="link" aria-pressed={opened === request} aria-label={`${pr} 구매요청 상세`} onClick={(e) => onDetail!(request, e.currentTarget)}>상세</button>}</li>
+            // 다시 불러와 줄이 밀려도 초점이 다른 할 일로 가지 않게 함. 같은 할 일이 둘이면 순서로 나눔
+            return <li key={`${id} ${items.slice(0, i).filter((o) => o.id === id).length}`}>{ask ? <button type="button" className="todo-row" onClick={() => onAsk(ask)}>{text}<em>{action} <IconChevronRight /></em></button> : <div className="todo-row">{text}</div>}{request && <button type="button" className="link" aria-pressed={opened === request} aria-label={`${pr} 구매요청 상세`} onClick={(e) => onDetail!(request, e.currentTarget)}>상세</button>}</li>
           })}
         </ul>
       )}

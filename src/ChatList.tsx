@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
-import { apiPage, type ApiError } from './api'
+import { apiPage, goneOf, type ApiError } from './api'
 import { isDone, linkOf, merge, newRow, noteOf, paramsOf, prOf, refreshed, titleOf, type ConversationSummary, type Query } from './conversations'
 import { whenOf } from './format'
 
@@ -109,7 +109,7 @@ export function ChatList({ currentId, createdId, turns, onInfo, onOpen, onSigned
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        onInfo(currentId, '대화 정보를 불러오지 못했어요. 새로 고침해 주세요.')
+        onInfo(currentId, goneOf(e, '대화 정보를')?.text ?? '대화 정보를 불러오지 못했어요. 새로 고침해 주세요.')
       },
     )
     return () => stop.abort()

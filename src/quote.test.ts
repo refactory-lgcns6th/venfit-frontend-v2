@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alreadyMarked, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -114,4 +114,17 @@ test('이미 다르다고 나온 값은 확인만 받고, 맞지 않다고 고�
   assert.equal(onlyConfirm(unlike, { ...fix, status: 'MISMATCH' }), false)
   assert.deepEqual([quote, unlike].map((q) => alreadyMarked(q, { ...fix, status: 'MISMATCH' })), [false, true])
   assert.equal(alreadyMarked(unlike, { ...fix, status: 'BUYER_CONFIRMED' }), false)
+})
+
+test('견적서로 고를 수 있는 PDF만 보이고, 읽지 못한 견적은 같은 PDF로도 다시 읽음', () => {
+  const sourceCandidates = [{ rawDocId: 'a', name: '견적서.pdf' }, { rawDocId: 'b', name: '카탈로그.pdf' }]
+  const pick = (more: Partial<Quote>) => pickableOf({ ...quote, sourceCandidates, ...more }).map((c) => c.rawDocId)
+  assert.deepEqual(pick({ status: 'REVIEWING', sourceDocId: null }), ['a', 'b'])
+  assert.deepEqual(pick({ sourceDocId: 'a' }), ['b'])
+  assert.deepEqual(pick({ status: 'EXTRACT_FAILED', sourceDocId: 'a' }), ['a', 'b'])
+  assert.deepEqual(pick({ status: 'SUPERSEDED', sourceDocId: 'a' }), [])
+})
+
+test('읽지 못했거나 이전 견적이 된 것은 최신으로 정할 수 없음', () => {
+  assert.deepEqual(['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE', 'REVIEWING', 'EXTRACT_FAILED', 'SUPERSEDED'].filter((status) => settleable({ status })), ['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE'])
 })

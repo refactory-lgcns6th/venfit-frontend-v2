@@ -130,7 +130,7 @@ export const addableOf = (list: Pick<Transfer, 'excluded' | 'receipts'>[]) => {
 }
 
 const UNADDED: Record<string, string> = {
-  VENDOR_NOT_REGISTERED: 'ERP 거래처로 등록된 것을 확인하지 못해 목록을 만들지 않았어요. 등록했으면 잠시 뒤 다시 시도해 주세요.',
+  VENDOR_NOT_REGISTERED: 'ERP 거래처로 등록된 것을 확인하지 못해 목록을 만들지 않았어요. 이미 등록했으면 첫 화면의 "확인할 ERP 대응"에 이 업체가 있는지 봐 주세요.',
   ALREADY_COMPLETED: '이미 ERP에 접수된 업체라 목록을 만들지 않았어요.',
   NO_VALID_QUOTE: '보낼 수 있는 최신 견적이 없거나 보내지 않기로 한 견적이라 목록을 만들지 않았어요. 회신의 견적 내용이나 "전송이 끝난 뒤에 온 견적"을 확인해 주세요.',
   TRANSFER_IN_PROGRESS: '끝나지 않은 전송이 있어 목록을 만들지 않았어요.',

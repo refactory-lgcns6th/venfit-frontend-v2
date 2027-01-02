@@ -60,7 +60,7 @@ export const missedOf = (failed: string[]) => [...new Set(failed.map((type) => T
 
 // 목록 아래 안내. 일부만 받았으면 비어 있어도 없다고 하지 않음. none은 할 일이 없을 때의 말, missed는 불러오지 못한 것
 export const noteOf = ({ busy, error, partial, missed, count, none }: { busy: boolean; error: string; partial: boolean; missed?: string; count: number; none: string }) =>
-  busy ? (count ? undefined : '불러오는 중이에요.')
+  busy ? '불러오는 중이에요.'
     : error ? `불러오지 못했어요. ${error}`
       : partial ? `일부를 불러오지 못했어요. ${missed ? `확인하지 못한 것: ${missed}` : '빠진 것이 있을 수 있어요.'}`
         : count ? undefined : none

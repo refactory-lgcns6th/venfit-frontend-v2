@@ -584,7 +584,7 @@ createServer(async (req, res) => {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 볼 수 있습니다.')
     await wait(400)
-    const n = Number(line[1])
+    const n = Number(line[1]) % 1000 + 1000 // 구매요청 상세의 품목 ID는 line-3, 대화의 ID는 line-1003임
     if (n === 1009) return fail('NOT_FOUND', '품목을 찾을 수 없습니다.')
     if (n === 1015 && !lineReads++) return fail('ERP_UNAVAILABLE', '품목 상세를 불러오지 못했습니다.')
     const rfq = rfqOf(n)
@@ -593,7 +593,7 @@ createServer(async (req, res) => {
     const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, replyDeadline: deadlineOf(rfq, vendorId), needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : draftsOf(workOf(n), vendorId) }))
     const moved = vendors.filter((v) => !['SELECTED', 'REMOVED'].includes(v.status))
     const stage = sentOf(n).length && sentOf(n).every((t) => t.status === 'DONE') ? 'ERP_TRANSFER' : latestOf(n).comparisonId ? 'COMPARE' : moved.some((v) => ['REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status)) ? 'REPLY' : moved.some((v) => v.drafts.some((d) => d.sentAt)) ? 'RFQ' : runOf(n)?.status === 'DONE' ? 'RECOMMEND' : null
-    return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
+    return json(200, { data: { purchaseRequestLineId: `line-${line[1]}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
   }
 
   // U-050

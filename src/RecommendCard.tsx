@@ -148,6 +148,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
   const state = closed && outcome?.wait ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없음
   const sent = underway(rfq)
   const pickable = !!run && choosable(run) && !readOnly && !closed
+  const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const chosen = selected.filter((id) => !sent.some((v) => v.vendorId === id)) // 아직 초안을 요청하지 않은 업체
@@ -203,7 +204,7 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
       )}
       {run && shown && <EvidencePanel key={shown.vendorId} lineId={lineId} run={run} vendor={shown} onGone={() => setTries((n) => n + 1)} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} onSignedOut={onSignedOut} />}
       {notes.length > 0 && <div className="card-note">{notes.map((note) => <p key={note as string}>{note}</p>)}</div>}
-      {pickable && elsewhere.length > 0 && (
+      {removable && elsewhere.length > 0 && (
         <div className="card-note">{elsewhere.map((v) => (
           <p key={v.vendorId}>표에 없는 업체도 골라져 있어요: {nameOf(v)} <button type="button" className="link" aria-label={`${nameOf(v)} 대상에서 빼기`} disabled={!!pending.length} onClick={() => {
             box.current!.focus({ preventScroll: true }) // 빼면 버튼이 사라짐
@@ -211,11 +212,11 @@ export function RecommendCard({ lineId, changes, readOnly, panel, onPanel, onSta
           }}>대상에서 빼기</button></p>
         ))}</div>
       )}
-      {pickable && (
+      {(pickable || (removable && elsewhere.length + pending.length > 0)) && (
         <div className="card-foot">
-          {blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
+          {pickable && blocked && <button type="button" className="btn btn-sec" disabled={!!pending.length} onClick={() => { acknowledge(run); box.current!.focus({ preventScroll: true }) }}>추천 이유를 확인했어요</button>}
           <div role="status">
-            <p className="note">{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
+            <p className="note">{pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : !pickable || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'}</p>
             {refused.map((text, i) => <p className="err" key={i}>{text}</p>)}
           </div>
         </div>

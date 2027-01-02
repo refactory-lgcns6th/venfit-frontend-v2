@@ -8,6 +8,9 @@ import { excludedOf, keyFor, unsure, type Targets } from './select'
 import { keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsentOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
+type Done = { said?: string; error?: string } | void
+// 품목마다 처리하는 중인 요청. 그사이 카드가 새로 나와도 끝난 뒤에 읽어 옛 목록을 승인하지 않게 함
+const running = new Map<string, { what: string; done: Promise<Done> }>()
 const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
 
 const LOADING = 'ERP 접수 결과를 불러오고 있어요.'
@@ -30,14 +33,22 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
   useEffect(() => {
     const stop = new AbortController()
     const { signal } = stop
-    setBusy(LOADING)
+    const doing = running.get(lineId)
+    let ended: Done
+    setBusy(doing?.what ?? LOADING)
     setError(undefined)
     setSaid(undefined)
-    api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
+    Promise.resolve(doing?.done)
+      .then((done) => {
+        ended = done
+        return api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
+      })
       .then(({ erpTransfers }) => Promise.all(erpTransfers.map((t) => api<Transfer>('GET', `/erp-transfers/${encodeURIComponent(t.draftId)}`, { signal }))))
       .then((data) => {
         setList(data.reverse()) // 오래된 전송부터 옴
         setStale(false)
+        setSaid(ended?.said)
+        setError(ended?.error)
         setBusy(undefined)
       }, (e: ApiError) => {
         if (signal.aborted) return
@@ -65,11 +76,16 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
   }
 
   // 성공과 실패 모두 지금 결과를 다시 읽음. work가 돌려준 말이 없으면 읽은 결과로 말함
-  const run = async (what: string, { draftId }: Transfer, work: (path: string) => Promise<string | void>, refused: (e: ApiError) => string) => {
+  const run = async (what: string, t: Transfer, work: (path: string) => Promise<string | void>, refused: (e: ApiError) => string) => {
     hold()
     setBusy(what)
     setError(undefined)
     setSaid(undefined)
+    const done = finish(t, work, refused)
+    running.set(lineId, { what, done })
+    await done.finally(() => running.delete(lineId))
+  }
+  const finish = async ({ draftId }: Transfer, work: (path: string) => Promise<string | void>, refused: (e: ApiError) => string): Promise<Done> => {
     const path = `/erp-transfers/${encodeURIComponent(draftId)}`
     let text: string | void = undefined
     let failed: string | undefined
@@ -81,6 +97,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       failed = refused(e as ApiError)
       lost = unsure(e as ApiError)
     }
+    const error = failed
     try {
       const now = await api<Transfer>('GET', path)
       setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
@@ -93,9 +110,11 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       if (lost) failed = '방금 요청이 처리됐는지도 확인하지 못했어요.' // 지금 결과를 보라고 안내할 수 없음
     }
     setRound((n) => n + 1)
-    setSaid(text ?? undefined)
+    const said = text ?? undefined
+    setSaid(said)
     setError(failed)
     setBusy(undefined)
+    return { said, error } // 새 카드는 결과를 따로 읽으므로 처음 문구를 넘김
   }
 
   // U-098. 결과만 다시 물어보고 견적을 다시 보내지 않음

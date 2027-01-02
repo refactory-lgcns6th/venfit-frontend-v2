@@ -146,7 +146,7 @@ const openLine = (id: string) => {
 // 화면을 새로 고치거나 닫아 끊긴 요청만 넘김. 다른 오류는 그대로 서버를 멈춤
 process.on('unhandledRejection', (e) => { if ((e as { code?: string }).code !== 'ECONNRESET') throw e })
 
-const mapped = new Set<string>() // 확정한 ERP 대응
+const mapped = new Map<string, string>() // 확정한 ERP 대응과 그 대상
 
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost')
@@ -222,11 +222,13 @@ createServer(async (req, res) => {
     const from = Number(url.searchParams.get('cursor') ?? 0)
     if (!mapping[1]) return json(200, { data: all.slice(from, from + 4), meta: { nextCursor: all.length > from + 4 ? String(from + 4) : null, hasMore: all.length > from + 4 } })
     if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
-    if (mapping[1] === 'map-5') mapped.add('map-5')
-    if (mapped.has(mapping[1])) return fail('VALIDATION_FAILED', '이미 다른 대상으로 확정된 대응은 변경할 수 없습니다.')
-    if (!all.some((m) => m.tenantCodeMapId === mapping[1])) return fail('NOT_FOUND', '코드 대응 항목을 찾을 수 없습니다.')
-    mapped.add(mapping[1])
-    if (mapping[1] === 'map-2') return res.destroy()
+    const target = JSON.stringify(await readJson(req))
+    if (mapping[1] === 'map-5') mapped.set('map-5', '다른 대상')
+    if (mapped.has(mapping[1]) && mapped.get(mapping[1]) !== target) return fail('VALIDATION_FAILED', '이미 다른 대상으로 확정된 대응은 변경할 수 없습니다.')
+    if (!mapped.has(mapping[1]) && !all.some((m) => m.tenantCodeMapId === mapping[1])) return fail('NOT_FOUND', '코드 대응 항목을 찾을 수 없습니다.')
+    const first = !mapped.has(mapping[1])
+    mapped.set(mapping[1], target)
+    if (mapping[1] === 'map-2' && first) return res.destroy()
     return json(200, { data: { tenantCodeMapId: mapping[1], status: 'CONFIRMED', confirmedBy: me.empNo, confirmedAt: new Date().toISOString() } })
   }
 

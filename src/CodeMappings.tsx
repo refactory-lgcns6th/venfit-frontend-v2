@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { api, type ApiError } from './api'
 import { mappingOf, mappingRefusedOf, type Mapping } from './codemap'
 import { VendorDetail } from './VendorDetail'
@@ -26,25 +26,27 @@ function MappingForm({ mapping, onSettled, onSignedOut }: { mapping: Mapping; on
   const { tenantCodeMapId: key } = mapping
   const { vendor, title, options } = mappingOf(mapping)
   const id = useId()
+  const box = useRef<HTMLLIElement>(null)
   const chosen = options.find((o) => o.key === picked)
   const unseen = vendor && seen !== picked
   const saving = confirming.has(key)
 
   const confirm = async () => {
     if (saving || !chosen || unseen) return
+    const from = box.current
     const done = api('POST', `/erp-code-mappings/${encodeURIComponent(key)}/confirm`, { body: chosen.body }).then((): Said => {
       confirmed.add(key)
-      return { text: `${title}: 확정했어요.` }
-    }, (e: ApiError): Said | void => e.code === 'AUTH_REQUIRED' ? undefined : { text: `${title}: ${mappingRefusedOf(e)}`, error: true }).finally(() => confirming.delete(key))
+      return { text: `${title}: 확정했어요.`, of: key }
+    }, (e: ApiError): Said | void => e.code === 'AUTH_REQUIRED' ? undefined : { text: `${title}: ${mappingRefusedOf(e)}`, error: true, of: key }).finally(() => confirming.delete(key))
     confirming.set(key, done)
     redraw((n) => n + 1)
     const said = await done
     redraw((n) => n + 1)
-    if (said) onSettled(said, true)
+    if (said) onSettled(said, from)
     else onSignedOut()
   }
   return (
-    <li className="ev">
+    <li className="ev" ref={box}>
       <div className="ev-top"><span id={id}>{title}</span><span className="ev-side">{vendor ? 'ERP 거래처' : 'ERP 품목코드'}</span></div>
       {!options.length && <p className="muted">이름이 같은 {vendor ? '업체를' : '품목을'} 벤핏에서 찾지 못했어요.</p>}
       {options.length > 0 && (

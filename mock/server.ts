@@ -201,10 +201,11 @@ createServer(async (req, res) => {
   if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     const prNo = url.searchParams.get('prNo')
-    if (prNo) return json(200, { data: /^PR-2026-\d+$/.test(prNo) && prNo !== 'PR-2026-1009' ? [{ purchaseRequestId: `pr-${prNo.slice(8)}`, erpPrNo: prNo }] : [], meta: { nextCursor: null, partial: false } }) // AI 사용량에서 PR 번호로 찾음
+    const stageOf = (i: number) => ({ status: i === 8 ? 'DELETED' : 'REGISTERED', stage: [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'][i] ?? null, onHold: i === 2, ...(i === 8 && { deletedAt: '2026-12-26T05:30:00Z' }), asOf: new Date().toISOString() })
+    if (prNo) return json(200, { data: /^PR-2026-\d+$/.test(prNo) && prNo !== 'PR-2026-1009' ? [{ purchaseRequestId: `pr-${prNo.slice(8)}`, erpPrNo: prNo, ...stageOf(Number(prNo.slice(8)) - 1000) }] : [], meta: { nextCursor: null, partial: false } }) // AI 사용량과 진행 단계에서 PR 번호로 찾음. 1008은 삭제됨
     await wait(300)
     if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
-    const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
+    const mine = todo === 'empty' ? [] : [0, 1, 2, 3].map((i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, ...stageOf(i), registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1 }))
     return json(200, { data: mine, meta: { nextCursor: null, partial: todo === 'partial' } })
   }
 
@@ -572,7 +573,7 @@ createServer(async (req, res) => {
     return json(200, { data: { status: id === 5 ? 'LOOKUP_FAILED' : records.length ? 'FOUND' : 'NONE', records } })
   }
 
-  // U-022. 화면이 쓰는 rfq와 종료 사유만 채움. PR-2026-1015는 첫 조회가 실패함
+  // U-022. 화면이 쓰는 단계, rfq, 종료 사유만 채움. PR-2026-1015는 첫 조회가 실패함
   const line = url.pathname.match(/^\/api\/v1\/purchase-request-lines\/line-(\d+)$/)
   if (line && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -585,7 +586,9 @@ createServer(async (req, res) => {
     const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
     if (late) rfq.late = true
     const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : draftsOf(workOf(n), vendorId) }))
-    return json(200, { data: { purchaseRequestLineId: `line-${n}`, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
+    const moved = vendors.filter((v) => !['SELECTED', 'REMOVED'].includes(v.status))
+    const stage = sentOf(n).length && sentOf(n).every((t) => t.status === 'DONE') ? 'ERP_TRANSFER' : latestOf(n).comparisonId ? 'COMPARE' : moved.some((v) => ['REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status)) ? 'REPLY' : moved.some((v) => v.drafts.some((d) => d.sentAt)) ? 'RFQ' : runOf(n)?.status === 'DONE' ? 'RECOMMEND' : null
+    return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
   }
 
   // U-050

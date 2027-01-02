@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { missedStage, ofLine, stagesOf } from './stages.ts'
+
+const done = (status: string, stage: string | null = null) => stagesOf({ status, stage })?.done
+
+test('등록한 뒤에는 끝난 단계의 다음이 지금 단계임', () => {
+  assert.deepEqual([null, 'RECOMMEND', 'RFQ', 'REPLY', 'COMPARE', 'ERP_TRANSFER'].map((stage) => done('REGISTERED', stage)), [0, 1, 2, 3, 4, 5])
+  assert.equal(stagesOf({ status: 'REGISTERED', stage: 'RFQ' })!.steps[2], '업체 회신')
+})
+
+test('등록하기 전에는 초안의 상태로 단계를 정함', () => {
+  assert.deepEqual(['DRAFTING', 'ANSWER_WAIT', 'CONFIRM_WAIT', 'CORRECTION_WAIT', 'SUBMITTING', 'RESULT_WAIT'].map((s) => done(s)), [0, 0, 1, 1, 2, 2])
+})
+
+test('취소되거나 삭제됐거나 모르는 단계면 단계를 보이지 않음', () => {
+  assert.equal(done('CANCELLED'), undefined)
+  assert.equal(done('DELETED', 'RFQ'), undefined)
+  assert.equal(done('REGISTERED', 'SOMETHING_NEW'), undefined)
+})
+
+test('품목 상세의 종료 사유가 있으면 삭제된 것으로 봄', () => {
+  const now = new Date('2027-01-02T03:00:00Z')
+  assert.deepEqual(ofLine({ stage: 'COMPARE', onHold: true }, now), { status: 'REGISTERED', stage: 'COMPARE', onHold: true, deletedAt: undefined, asOf: now.toISOString() })
+  assert.equal(ofLine({}, now).stage, null)
+  const closed = ofLine({ stage: 'RFQ', closedReason: 'LINE_DELETED', closedAt: '2026-12-29T01:20:00Z' }, now)
+  assert.equal(closed.status, 'DELETED')
+  assert.equal(closed.deletedAt, '2026-12-29T01:20:00Z')
+})
+
+test('다시 읽지 못하면 앞 결과를 남기고, 볼 수 없게 됐으면 가림', () => {
+  const row = ofLine({ stage: 'RFQ' })
+  assert.deepEqual(missedStage({ row }, 'ERP_UNAVAILABLE'), { row, failed: true, gone: undefined })
+  assert.equal(missedStage({ row }).row, row)
+  assert.equal(missedStage().row, undefined)
+  for (const code of ['FORBIDDEN', 'NETWORK_NOT_ALLOWED', 'NOT_FOUND']) {
+    const { row: left, gone } = missedStage({ row }, code)
+    assert.equal(left, undefined)
+    assert.match(gone!.text, /^진행 단계를 /)
+  }
+})

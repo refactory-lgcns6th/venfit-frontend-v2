@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
+import { askNoteOf, askRefusedOf, bodyOf, droppedOf, earliestDay, extendable, extended, jobOf, quotedAny, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -141,4 +141,40 @@ test('보내지 못하고 닫힌 협상 메일의 까닭은 그 카드가 사라
   assert.deepEqual(droppedOf(drops, at(false)).map((d) => d.text), ['거절'])
   assert.deepEqual(droppedOf(drops, at(true)), [])
   assert.equal(drops.size, 0)
+})
+
+test('메일을 보냈고 끝나지 않은 업체만 회신 기한을 늘리고, 기한이 지나도록 회신이 없는 업체를 구분함', () => {
+  const sent = '2026-12-20T00:00:00Z'
+  const late = '2026-12-27T14:59:59Z'
+  const list = extendable(rfq({ ...vendor(1, 'NO_REPLY', sent), replyDeadline: late }, { ...vendor(2, 'QUOTED', sent), replyDeadline: late }, vendor(3, 'REPLY_WAIT', sent), vendor(4, 'DRAFT_APPROVAL_WAIT'), vendor(5, 'ENDED', sent), vendor(6, 'REMOVED', sent)), now)
+  assert.deepEqual(list.map((v) => [v.rfqVendorId, v.overdue]), [['rv1', true], ['rv2', false], ['rv3', false]])
+  assert.match(list[0].text, /^미회신 · 2026년 12월 27일.*까지 · 기한 지남$/)
+  assert.equal(list[2].text, '회신 대기 · 회신 기한 없음')
+  assert.deepEqual(extendable(null), [])
+})
+
+test('기한이 지나도 회신 대기와 확인 대기 업체는 연장만 가능함', () => {
+  const statuses = ['REPLY_WAIT', 'REPLY_CHECK_WAIT', 'NO_REPLY', 'DEADLINE_DECISION_WAIT']
+  const vendors = statuses.map((status, i) => ({ ...vendor(i + 1, status, '2026-12-20T00:00:00Z'), replyDeadline: '2026-12-27T14:59:59Z' }))
+  assert.deepEqual(extendable(rfq(...vendors), now).map((v) => v.overdue), [false, false, true, true])
+})
+
+test('견적서를 받은 업체가 있을 때만 받은 견적으로 진행함', () => {
+  for (const status of ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED']) assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, status))), true, status)
+  assert.equal(quotedAny(rfq(vendor(1, 'NO_REPLY'), vendor(2, 'REPLY_CHECK_WAIT'), vendor(3, 'REPLIED_NO_QUOTE'), vendor(4, 'DECLINED'))), false)
+})
+
+test('새 회신 기한은 지금과 고른 업체의 기한보다 모두 뒤인 첫날부터 고름', () => {
+  assert.equal(earliestDay([], now), '2026-12-28')
+  assert.equal(earliestDay([undefined, '2027-01-04T14:59:59Z', '2027-01-02T14:59:59Z'], now), '2027-01-05') // 그날이 끝날 때가 기한이면 다음 날부터
+  assert.equal(earliestDay(['2027-01-04T03:00:00Z'], now), '2027-01-04')
+})
+
+test('고른 업체의 기한이 모두 보낸 기한까지 늘어났을 때만 늘린 것으로 봄', () => {
+  const at = (id: number, replyDeadline: string | null) => ({ ...vendor(id, 'REPLY_WAIT'), replyDeadline })
+  const to = '2027-01-10T23:59:59+09:00'
+  assert.equal(extended(rfq(at(1, '2027-01-10T14:59:59Z'), at(2, '2027-01-12T14:59:59Z')), { ids: ['rv1', 'rv2'], to }), true)
+  assert.equal(extended(rfq(at(1, '2027-01-10T14:59:59Z'), at(2, '2027-01-04T14:59:59Z')), { ids: ['rv1', 'rv2'], to }), false)
+  assert.equal(extended(rfq(at(1, null)), { ids: ['rv1'], to }), false)
+  assert.equal(extended(rfq(), { ids: ['rv1'], to }), false)
 })

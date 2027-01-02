@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { reasonOf } from './hold.ts'
 
 type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean }
 type Send = { executionId: string; requestKey: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
@@ -76,7 +77,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   const hash = () => `${draftId}-h${mail.versionNo}`
   if (req.method === 'GET') return json(200, { data: {
     draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: hash(), to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
-    holdReason: work.held ? '예산 확인' : null, needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
+    holdReason: reasonOf(work.n), needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
     approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ?? []).map((r) => ({ approvalId: r.approvalId, decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${r.versionNo}` }))],
   } }), true
   const body = await readJson(req) as { to?: string[]; subject?: string; body?: string; payloadHash?: string; approvedPayloadHash?: string }

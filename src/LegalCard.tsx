@@ -55,7 +55,12 @@ type Props = {
 // U-079, U-080. 단가를 낮춰 달라는 메일의 법률 근거. 검토도 사유 확인도 발송 승인이 아님
 export function LegalCard({ empNo, name, path, mail, writable, locked, onReviewing, onAccepted, onChanged, onRefused, onAck, onLeave, onStay, onSignedOut }: Props) {
   const target = `${path}/legal-review`
-  const [note, setNote] = useState(() => unsentOf(empNo, target))
+  const kept = `${target} ${mail.draftVersionId}` // 메모는 그 판의 검토 결과를 보고 쓴 것임
+  const [note, setNote] = useState(() => unsentOf(empNo, kept))
+  const write = (text: string) => {
+    setNote(text)
+    keepUnsent(empNo, kept, text)
+  }
   const box = useRef<HTMLElement>(null)
   const id = useId()
   const now = () => api<Mail>('GET', path, { signal: AbortSignal.timeout(10_000) })
@@ -92,6 +97,7 @@ export function LegalCard({ empNo, name, path, mail, writable, locked, onReviewi
   useLayoutEffect(() => { if (inside && document.activeElement === document.body) box.current!.focus({ preventScroll: true }) }) // 쓰던 칸이나 버튼이 사라짐
 
   const { asking, elsewhere, again, needsAck, acked } = legalOf(mail)
+  useEffect(() => { if (task?.taskRunId || acked || !mail.legalReview) write('') }, [mail]) // 다시 검토하거나 확인을 마쳤으면 앞 결과의 메모를 새 결과에 쓰지 않음
   const review = task ? null : mail.legalReview
   const waiting = !!mail.holdReason && (!ended || !!ended.paused) // 보류해서 기다림
   const stuck = ended && !(task && waiting) && (ended.recheck || ended.text === HALTED && !review) ? ended : undefined
@@ -118,7 +124,7 @@ export function LegalCard({ empNo, name, path, mail, writable, locked, onReviewi
           <form className="card-form" aria-label={`${name} 검토 사유 확인`} onSubmit={(e) => { e.preventDefault(); if (!locked) act(() => onAck(note.trim())) }}>
             <div className="field wide">
               <label htmlFor={id + 'note'}>메모 (선택)</label>
-              <textarea id={id + 'note'} rows={2} maxLength={1000} value={note} readOnly={locked} onChange={(e) => { setNote(e.target.value); keepUnsent(empNo, target, e.target.value) }} />
+              <textarea id={id + 'note'} rows={2} maxLength={1000} value={note} readOnly={locked} onChange={(e) => write(e.target.value)} />
             </div>
             <button type="submit" className="btn btn-pri" disabled={locked}>사유를 확인했어요</button>
             <button type="button" className="btn btn-sec" disabled={locked} onClick={request}>다시 검토하기</button>

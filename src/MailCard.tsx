@@ -94,7 +94,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
       for (let tries = 0; tries < 3; tries++) {
         if (tries) await new Promise((r) => setTimeout(r, 1000))
         const data = await api<Mail>('GET', path, { signal: stop.signal })
-        if (!mail || !isBehind(data, mail)) return data
+        if (!mail || !isBehind(data, mail, tries === 2)) return data
       }
       throw new ApiError('OUTDATED', '')
     }
@@ -174,7 +174,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   // U-080
   const ackLegal = (m: Mail, note: string) => run('저장하고 있어요.', async () => {
     await api('POST', `${path}/legal-review/acknowledge`, { body: { versionNo: m.versionNo, payloadHash: m.payloadHash, ...(note && { note }) } })
-    keepUnsent(empNo, `${path}/legal-review`, '')
+    keepUnsent(empNo, `${path}/legal-review ${m.draftVersionId}`, '')
     return { text: '사유를 확인했다고 저장했어요. 메일은 아직 나가지 않았어요.', mail: { ...m, status: 'APPROVAL_WAIT' } }
   }, (e) => unsure(e) ? '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' : legalRefusedOf(e).text)
 

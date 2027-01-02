@@ -40,10 +40,11 @@ export const editOf = (m: Mail): Edit => ({ base: m.payloadHash, to: m.to[0] ?? 
 export const isSaved = (m: Mail, e: Edit) => m.payloadHash !== e.base && (m.to[0] ?? '') === e.to && m.subject === e.subject && m.body === e.body
 
 // 조회는 읽기 전용 DB에서 와서 이 화면이 이미 아는 것보다 늦을 수 있음. 승인 기록은 쌓이기만 함
-export const isBehind = (m: Mail, known: Mail) => {
+// last: 마지막으로 읽은 것. 사유 확인은 다른 화면에서 다시 검토해 없어졌을 수도 있어, 끝까지 없으면 받아들임
+export const isBehind = (m: Mail, known: Mail, last = false) => {
   const has = (list: Mail['approvals'], { approvalId }: Mail['approvals'][number]) => list.some((a) => a.approvalId === approvalId)
   return m.versionNo < known.versionNo || m.versionNo === known.versionNo && (
-    !!known.fallbackAckAt && !m.fallbackAckAt || m.status === 'ACK_WAIT' && known.status === 'APPROVAL_WAIT' && !!known.legalReview && m.legalReview?.reasonText === known.legalReview.reasonText || known.approvals.some((a) => !has(m.approvals, a))
+    !!known.fallbackAckAt && !m.fallbackAckAt || !last && m.status === 'ACK_WAIT' && known.status === 'APPROVAL_WAIT' && !!known.legalReview && m.legalReview?.reasonText === known.legalReview.reasonText || known.approvals.some((a) => !has(m.approvals, a))
     || m.status === 'EXECUTING' && known.status !== 'EXECUTING' && m.approvals.every((a) => has(known.approvals, a))) // 결과가 나온 발송이 아직 발송 중으로 옴
 }
 

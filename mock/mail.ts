@@ -190,7 +190,6 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if ((body.payloadHash ?? body.approvedPayloadHash) !== hash()) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.'), true
   if (action === '/legal-review') {
     if (!cut) return fail('NO_PRICE_CUT_REQUEST', '단가 인하 요청이 없는 메일입니다.'), true
-    if (work.held) return fail('BUYER_HOLD', '보류 중입니다.'), true
     const first = mail.subject.includes('검토 멈춤') && !review
     if (review?.key !== key) legals.set(version, { key, n: work.n, taskRunId: randomUUID(), readyAt: work.now + 3000, stopped: first, rating: first ? undefined : mail.subject.includes('문제 없음') ? 'OK' : mail.subject.includes('주의') ? 'CAUTION' : mail.subject.includes('근거 부족') ? 'UNDETERMINED' : 'RISK' })
     return json(202, { data: { taskRunId: legals.get(version)!.taskRunId } }), true

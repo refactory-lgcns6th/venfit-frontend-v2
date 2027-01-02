@@ -10,7 +10,7 @@ export type PurchaseRequest = { erpPrNo: string; lines: { purchaseRequestLineId:
 export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
 
 // 화면에 보일 한 줄. ask가 없으면 누를 수 없음
-export type Item = { title: string; pr?: string; sub: string; action: string; ask?: string }
+export type Item = { id: string; title: string; pr?: string; sub: string; action: string; ask?: string; request?: string /* 상세를 열 구매요청 */ }
 
 // 종류마다 [상태, 누를 말, 벤핏에게 물을 말]. 보여 달라고만 하고 승인이나 발송은 시키지 않음
 const TYPES: Record<string, [string, string, string]> = {
@@ -39,15 +39,18 @@ export function taskItem(t: Row, pr: PurchaseRequest | null | undefined, now = n
   const item = more(lines.map((l) => l.itemName), '개')
   const title = join(item, t.vendorName)
   return {
+    id: join(t.type, t.purchaseRequestId, t.purchaseRequestLineId, t.vendorName),
     title: title || label,
     pr: pr?.erpPrNo,
     sub: join(title && label, t.dueAt && `기한 ${whenOf(t.dueAt, now)}${t.group === 'OVERDUE' ? ' 지남' : ''}`, t.onHold && '보류 중', !(pr && item) && (pr === undefined ? '구매요청 정보를 불러오는 중' : '구매요청 정보를 불러오지 못함')),
     action,
     ask: pr && item ? [pr.erpPrNo, item, t.vendorName, ask].filter(Boolean).join(' ') : undefined,
+    request: pr ? t.purchaseRequestId : undefined,
   }
 }
 
 export const requestItem = (r: MyRequest, now = new Date()): Item => ({
+  id: r.purchaseRequestId,
   title: more(r.itemNames, '개') ?? '품목 미확인',
   pr: r.erpPrNo,
   sub: join(r.deletedAt ? '삭제됨' : r.stage ? STAGES[r.stage] ?? '진행 단계를 확인할 수 없음' : '업체 추천 전', !r.deletedAt && r.onHold && '보류 중', `등록 ${whenOf(r.registeredAt, now)}`),

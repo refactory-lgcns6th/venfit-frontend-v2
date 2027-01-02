@@ -25,7 +25,7 @@ export function App() {
   const [chat, setChat] = useState<{ id?: string; opened: number; detail?: AlertDetail & { nth: number }; aim?: Aim }>({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림. detail은 알림에서 연 상세
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
-  const [infos, setInfos] = useState<Record<string, ConversationSummary | null>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. null이면 찾지 못함
+  const [infos, setInfos] = useState<Record<string, ConversationSummary | string>>({}) // 대화마다 둬서 늦게 온 앞 대화의 정보가 지금 것을 덮지 않게 함. 글이면 알지 못하는 까닭
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({}) // 구매요청마다 둠. 결과를 모르거나 기다리는 중에 다른 대화에 다녀와도 확인할 수 있게 함
   const [answers, setAnswers] = useState<Record<string, Answered>>({}) // 동의 질문에 답한 결과. 물은 턴마다 두고, 같은 이유로 여기 둠. 끝난 답은 늦게 온 앞 응답으로 바꾸지 않음
   const [alerted, setAlerted] = useState(0) // 알림을 눌러 대화를 연 횟수
@@ -92,7 +92,7 @@ export function App() {
           me={me}
           onNewChat={channel && (() => open())}
           alerts={channel === 'BUYER' && <NotificationPanel onChoose={() => setChat((c) => ({ ...c, aim: undefined }))} onOpen={(id, aim) => { setAlerted((n) => n + 1); open(id); setChat((c) => ({ ...c, aim })) }} onDetail={(detail) => setChat((c) => ({ ...c, detail: { ...detail, nth: (c.detail?.nth ?? 0) + 1 } }))} onSignedOut={signedOut} />}
-          list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => info ? { ...all, [id]: info } : { [id]: null, ...all })} onOpen={open} onSignedOut={signedOut} />}
+          list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onInfo={(id, info) => setInfos((all) => typeof info === 'string' && typeof all[id] === 'object' ? all : { ...all, [id]: info })} onOpen={open} onSignedOut={signedOut} />}
           foot={<MirrorStatus changes={`${chat.opened} ${turns}`} onSignedOut={signedOut} />}
           onLogout={logout}
           error={logoutError}

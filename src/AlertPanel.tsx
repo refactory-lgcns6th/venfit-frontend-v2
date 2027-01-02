@@ -12,7 +12,7 @@ type Line = Closed & { purchaseRequestLineId: string; lineNo: number; itemName: 
 type Request = { erpPrNo: string; asOf: string; lines: Line[] }
 type Read = { request?: Request; transfer?: Transfer; partial: boolean }
 
-// 알림에서 바로 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보기만 하고 처리는 품목의 대화에서 함
+// 알림이나 첫 화면의 할 일에서 바로 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보기만 하고 처리는 품목의 대화에서 함
 export function AlertPanel({ detail, onClose, onSignedOut }: { detail: AlertDetail; onClose: () => void; onSignedOut: () => void }) {
   const [read, setRead] = useState<Read>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')

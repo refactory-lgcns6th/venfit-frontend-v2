@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, apiPart, goneOf, type ApiError } from './api'
+import { AlertPanel } from './AlertPanel'
 import { CodeMappings } from './CodeMappings'
 import { whenOf } from './format'
 import { Home } from './Home'
@@ -45,11 +46,12 @@ function useList<T>(what: string, read: (signal: AbortSignal) => Promise<State<T
   return { data, busy, error, barred, load, running }
 }
 
-function List({ label, items, busy, error, barred, partial, missed, none, again, rest = 0, onAsk, onLoad, onMore }: {
+function List({ label, items, busy, error, barred, partial, missed, none, again, rest = 0, opened, onAsk, onDetail, onLoad, onMore }: {
   label: string; items: Item[]; busy: boolean; error: string; barred: boolean; partial: boolean; missed?: string; none: string
   again: boolean // 보이는 줄 가운데 읽지 못한 것이 있음
   rest?: number // 아직 보이지 않은 줄 수
-  onAsk: (text: string) => void; onLoad: () => void; onMore?: () => void
+  opened?: string // 상세를 연 구매요청
+  onAsk: (text: string) => void; onDetail?: (request: string, button: HTMLElement) => void; onLoad: () => void; onMore?: () => void
 }) {
   const box = useRef<HTMLElement>(null)
   const note = noteOf({ busy, error, partial, missed, count: items.length, none })
@@ -60,9 +62,10 @@ function List({ label, items, busy, error, barred, partial, missed, none, again,
       {items.length > 0 && <h3>{label}</h3>}
       {items.length > 0 && (
         <ul>
-          {items.map(({ title, pr, sub, action, ask }, i) => {
+          {items.map(({ id, title, pr, sub, action, ask, request }, i) => {
             const text = <span><b>{pr && <><span className="mono">{pr}</span> </>}{title}</b><span>{sub}</span></span>
-            return <li key={i}>{ask ? <button type="button" className="todo-row" onClick={() => onAsk(ask)}>{text}<em>{action} <IconChevronRight /></em></button> : <div className="todo-row">{text}</div>}</li>
+            // 다시 불러와 줄이 밀려도 초점이 다른 할 일로 가지 않게 함. 같은 할 일이 둘이면 순서로 나눔
+            return <li key={`${id} ${items.slice(0, i).filter((o) => o.id === id).length}`}>{ask ? <button type="button" className="todo-row" onClick={() => onAsk(ask)}>{text}<em>{action} <IconChevronRight /></em></button> : <div className="todo-row">{text}</div>}{request && <button type="button" className="link" aria-pressed={opened === request} aria-label={`${pr} 구매요청 상세`} onClick={(e) => onDetail!(request, e.currentTarget)}>상세</button>}</li>
           })}
         </ul>
       )}
@@ -77,6 +80,8 @@ function List({ label, items, busy, error, barred, partial, missed, none, again,
 export function BuyerHome({ empNo, name, panel, onPanel, onAsk, onSignedOut }: Props) {
   const [prs, setPrs] = useState<Record<string, PurchaseRequest | null>>({}) // 없으면 읽는 중, null이면 실패
   const [all, setAll] = useState(false)
+  const [detail, setDetail] = useState('') // 상세를 연 구매요청
+  const pressed = useRef<HTMLElement>(undefined) // 상세를 닫으면 돌아갈 버튼
   const idsOf = (rows: Row[]) => [...new Set(rows.map((r) => r.purchaseRequestId))]
   // 하나가 늦어도 목록은 먼저 보이게 도착하는 대로 채움
   // shortcut: 구매요청마다 U-021을 한 번씩 부름. U-030이 PR 번호와 품목명을 주면 없앰
@@ -112,7 +117,9 @@ export function BuyerHome({ empNo, name, panel, onPanel, onAsk, onSignedOut }: P
   return (
     <>
       <Home name={name} text={rows.length && !data!.partial ? `오늘 볼 일이 ${rows.length}건 있어요` : '안녕하세요'} note={data?.asOf && `${whenOf(data.asOf)} 기준`} />
-      <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] !== undefined && !taskItem(r, prs[r.purchaseRequestId]).ask)} rest={rows.length - shown.length} onLoad={load} onMore={showAll} />
+      <List label="내 차례" items={shown.map((r) => taskItem(r, prs[r.purchaseRequestId]))} none="지금 처리할 일이 없어요." {...{ busy, error, barred, onAsk }} partial={!!data?.partial} missed={data?.missed} again={shown.some((r) => prs[r.purchaseRequestId] !== undefined && !taskItem(r, prs[r.purchaseRequestId]).ask)} rest={rows.length - shown.length} onLoad={load} onMore={showAll}
+        opened={panel === 'detail' ? detail : undefined} onDetail={(request, button) => { pressed.current = button; setDetail(request); onPanel('detail') }} />
+      {panel === 'detail' && <AlertPanel key={detail} detail={{ requestId: detail, lineIds: [] }} onClose={() => { onPanel(); (pressed.current!.isConnected ? pressed.current! : document.querySelector<HTMLElement>('.todo')!).focus() }} onSignedOut={onSignedOut} />}
       <UnlinkedReplies empNo={empNo} open={panel === 'reply'} onOpen={(open) => onPanel(open ? 'reply' : undefined)} onSignedOut={onSignedOut} />
       <CodeMappings open={panel === 'code'} onOpen={(open) => onPanel(open ? 'code' : undefined)} onSignedOut={onSignedOut} />
     </>

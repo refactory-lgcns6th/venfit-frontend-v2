@@ -6,7 +6,7 @@ import { Card } from './Card'
 import { Composer } from './Composer'
 import type { Answered, ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
-import { onlyPrOf, type ConversationSummary } from './conversations'
+import { linkNote, onlyPrOf, prOf, type ConversationSummary } from './conversations'
 import { DraftCard } from './DraftCard'
 import { packKey, packShown, relink, saveLine, upToDate, type Draft, type DraftEdit, type DraftLine, type ItemChoice, type Pack } from './draft'
 import { afterLoad, afterLoadError, afterResumeError, afterSendError } from './failure'
@@ -46,7 +46,7 @@ type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
-  summary?: ConversationSummary | null // 없으면 찾는 중, null이면 찾지 못함
+  summary?: ConversationSummary | string // 없으면 찾는 중, 글이면 알지 못하는 까닭
   onCreated: (conversationId: string) => void
   outcomes: Record<string, Outcome>
   onOutcome: (purchaseRequestId: string, now: Outcome) => void
@@ -387,10 +387,13 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
       </ul>
     </Card>
   )
-  const prNo = onlyPrOf(summary)
+  const info = typeof summary === 'string' ? undefined : summary
+  const prNo = onlyPrOf(info)
   const newest = lines.flatMap((l) => l.drafts ?? []).at(-1)
   const status = newest && !veiled[newest] ? statusNow(drafts[newest], outcomes[newest]?.seen) : undefined
   const drafting = newest ? ofDraft(status, unread[newest], readAt.current.get(newest)) : undefined // 이 대화에서 만드는 구매요청
+  // 만드는 중인 구매요청은 단계 표시가 상태를 알림
+  const linkless = (lineId || (channel === 'REQUESTER' && lines.length > 0 && !newest)) && (typeof summary === 'string' ? summary : info && linkNote(info, !!lineId))
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
@@ -399,18 +402,18 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     <main className="main">
       <header className="top" tabIndex={-1}>
         {fresh ? today() : <h1>{title}</h1>}
-        {prNo && <span className="mono">{prNo}</span>}
-        {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
+        {info && prOf(info) && <span className="mono">{prOf(info)}</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'hold'} ref={holder} onClick={() => { hideShown(); setPanel(panel === 'hold' ? undefined : 'hold') }}>보류·재개</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'audit'} ref={recorder} onClick={() => setPanel(panel === 'audit' ? undefined : 'audit')}>업무 기록</button>}
       </header>
+      {linkless && <p className="top-note" role="status">{linkless}</p>}
       {channel === 'BUYER' ? lineId && staged && <StageBar read={staged} onAgain={() => {
         setStaged(staged.row && { row: staged.row })
         setReads((n) => n + 1)
       }} />
         : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
-          : !summary?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
+          : !info?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
       {detail && panel === 'alert' && <AlertPanel key={detail.nth} detail={detail} onClose={() => { setPanel(undefined); document.querySelector<HTMLElement>('.alert-btn')?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}

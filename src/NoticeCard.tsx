@@ -65,7 +65,8 @@ export function NoticeCard({ empNo, rfqId, vendors, changes, reading, unread, pa
   }
   const close = () => {
     onPanel()
-    opener.current?.focus({ preventScroll: true })
+    const back = opener.current?.isConnected ? opener : box // 보는 사이 버튼이 사라졌을 수 있음
+    back.current?.focus({ preventScroll: true })
   }
   return (
     <>

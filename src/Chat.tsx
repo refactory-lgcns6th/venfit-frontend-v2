@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, goneOf, sendMessage, type Channel, type Conversation, type Me } from './api'
+import { AuditPanel } from './AuditPanel'
 import { Composer } from './Composer'
 import type { Answered, ScopeConsent } from './consent'
 import { ConsentCard } from './ConsentCard'
@@ -59,6 +60,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const holder = useRef<HTMLButtonElement>(null)
+  const recorder = useRef<HTMLButtonElement>(null)
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
   const versions = useRef(new Map(shownDrafts.get(conversationId ?? ''))) // 구매요청 초안마다 마지막으로 본 버전. 떠난 화면에 늦게 온 응답이 이 화면의 버전을 올리지 않게 복사함
@@ -347,9 +349,11 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         {lineId && summary === null && <span role="status">PR 번호를 찾지 못했어요.</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'hold'} ref={holder} onClick={() => { hideShown(); setPanel(panel === 'hold' ? undefined : 'hold') }}>보류·재개</button>}
+        {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'audit'} ref={recorder} onClick={() => setPanel(panel === 'audit' ? undefined : 'audit')}>업무 기록</button>}
       </header>
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
+      {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={(text) => { ask(text); thread.current!.parentElement!.querySelector('textarea')!.focus() }} onSignedOut={onSignedOut} />}

@@ -144,7 +144,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
 }
 
 // U-061
-function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onGone: (text: string) => void; onSignedOut: () => void }) {
+export function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessageId: string; attachments: Reply['attachments']; onGone: (text: string) => void; onSignedOut: () => void }) {
   const file = useDownload(onSignedOut, (gone) => onGone(gone.text))
   return (
     <>

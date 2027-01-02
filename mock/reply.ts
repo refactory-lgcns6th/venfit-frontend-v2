@@ -52,6 +52,10 @@ export async function answerReply(req: IncomingMessage, res: ServerResponse, url
     await wait(300)
     return json(200, { data: { rfqId: `rfq-${rfq[1]}`, erpPrNo: `PR-2026-${rfq[1]}`, snapshot: { itemName: rfq[1] === '1002' ? '세라믹 히터' : '글라스 리프트 핀', qty: '100.000', uom: 'EA' } } }), true
   }
+  if (list && !url.searchParams.has('rfqVendorId')) { // 업무 기록에서 견적의 업체를 찾는 조회. 연결하지 않은 회신은 뺌
+    await wait(300)
+    return json(200, { data: list[1] !== '1033' ? [] : Object.entries(MAILS).flatMap(([id, all]) => all.filter((m) => !LOOSE.includes(m)).map((m) => ({ mailMessageId: m.mailMessageId, rfqVendorId: `rv-1033-${id}`, quoteIds: (m.quoteIds ?? []).flatMap(withRepicked) }))) }), true
+  }
   if (list || path.endsWith('/buyer-reply/complete')) {
     await wait(300)
     const [n, id] = vendor

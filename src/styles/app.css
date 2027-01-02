@@ -126,7 +126,7 @@ a { color: inherit; text-decoration: none; }
 .top { display: flex; align-items: center; gap: 10px; flex: none; height: 56px; padding: 0 22px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .top h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top span { flex: none; }
-.top .mono { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 패널을 연 좁은 창에서 버튼이 잘리지 않게 함 */
+.top .mono { flex: 0 99 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 제목보다 먼저 줄어듦. 패널을 연 좁은 창에서 버튼이 잘리지 않게 함 */
 .top .btn { flex: none; margin-left: auto; }
 .top .btn + .btn { margin-left: 0; }
 .thread { position: relative; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }

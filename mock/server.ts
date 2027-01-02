@@ -133,6 +133,8 @@ createServer(async (req, res) => {
   }
   if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    const prNo = url.searchParams.get('prNo')
+    if (prNo) return json(200, { data: /^PR-2026-\d+$/.test(prNo) && prNo !== 'PR-2026-1009' ? [{ purchaseRequestId: `pr-${prNo.slice(8)}`, erpPrNo: prNo }] : [], meta: { nextCursor: null, partial: false } }) // AI 사용량에서 PR 번호로 찾음
     await wait(300)
     if (todo === 'fail') return fail('ERP_UNAVAILABLE', '가짜 오류입니다.')
     const mine = todo === 'empty' ? [] : [null, 'RFQ', 'COMPARE', 'ERP_TRANSFER'].map((stage, i) => ({ purchaseRequestId: `pr-${i}`, erpPrNo: `PR-2026-${1000 + i}`, status: 'REGISTERED', registeredAt: new Date(Date.now() - i * 30 * 3600_000).toISOString(), itemNames: i === 1 ? ['진공 오링', '세라믹 히터'] : [[...summaries.values()][i].items[0].itemName], lineCount: i === 1 ? 2 : 1, stage, onHold: i === 2, asOf: new Date().toISOString() }))
@@ -204,11 +206,6 @@ createServer(async (req, res) => {
   }
 
   // AI 사용량. line-1003은 첫 조회가 실패, line-1005는 쓰지 않음, line-1009는 볼 수 없음, line-1011은 한도와 비용을 모름, line-1014는 멈춤. line-1013은 목록에서 PR 번호를 찾지 못함
-  if (url.pathname === '/api/v1/purchase-requests' && req.method === 'GET') {
-    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
-    const prNo = url.searchParams.get('prNo') ?? ''
-    return json(200, { data: /^PR-2026-\d+$/.test(prNo) && prNo !== 'PR-2026-1009' ? [{ purchaseRequestId: `pr-${prNo.slice(8)}`, erpPrNo: prNo }] : [], meta: { nextCursor: null, partial: false } })
-  }
   const metered = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)\/usage$/)
   if (metered && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')

@@ -40,6 +40,7 @@ const TEXT: Record<string, string> = {
   ITEM_AMBIGUOUS: 'ERP에 품목코드가 같은 품목이 여러 건이라 정하지 못했어요. 다른 품목을 고르거나 다시 찾아 달라고 말씀해 주세요.',
   DRAFT_NOT_EDITABLE: '지금은 바꾸거나 등록할 수 없는 초안이에요.',
   USAGE_LIMIT_REACHED: '정해진 사용 한도에 닿아 더 진행하지 못했어요.',
+  SCAN_PENDING: '첨부 파일을 아직 검사하고 있어요. 잠시 뒤 다시 받아 주세요.',
   ERP_UNAVAILABLE: 'ERP나 회사 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   LINE_CLOSED: '끝난 업무라 처리하지 않았어요.',
   POLICY_UNAVAILABLE: '벤핏이 지금 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요.',

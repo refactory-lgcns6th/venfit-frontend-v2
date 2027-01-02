@@ -5,7 +5,8 @@ import { CompareCard } from './CompareCard'
 import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
-import { rejectedOf, underway, written, type Rfq } from './rfq'
+import { marks } from './ReplyPanel'
+import { rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
@@ -106,6 +107,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         setClosed(closedOf(line))
         setHolding({ on: onHold && !line.closedReason })
         setRfq(rfq)
+        for (const { rfqVendorId: id } of rfq?.vendors ?? []) void marks.get(id)?.then((e) => { if (!e && !stop.signal.aborted) setRfq((now) => repliedTo(now, id)) }) // 늦은 조회가 표시를 되돌리지 않게 함
         setRfqFailed(false)
       },
       (e: ApiError) => {
@@ -385,7 +387,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onSignedOut={onSignedOut} />
+    <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiPage, type ApiError, type Conversation } from './api'
-import { whenOf, type ConversationSummary } from './conversations'
+import { type ConversationSummary } from './conversations'
+import { whenOf } from './format'
 import { IconBell } from './Icons'
 import { cursorAfter, isMany, KINDS, lineOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Notification } from './notifications'
 

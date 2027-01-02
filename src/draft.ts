@@ -1,4 +1,5 @@
 import type { Conversation } from './api.ts'
+import { specValueOf, type Spec } from './format.ts'
 
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
@@ -43,15 +44,6 @@ export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom
   if (packable(line)) return `요청한 단위(${line.requestedUom})를 ERP 주문 단위로 바꿀 근거가 없어 등록을 보류했어요. 초안에 포장당 수량을 적어 주세요.`
   if (line.lineStatus === 'QTY_HOLD') return HOLD[line.holdReason ?? ''] ?? '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
   return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
-}
-
-export type Spec = { specName: string; unit?: string | null; value?: unknown; minValue?: unknown; maxValue?: unknown; categorical?: unknown }
-
-export function specValueOf({ unit, value, minValue, maxValue, categorical }: Spec) {
-  const u = unit ?? ''
-  const range = [minValue != null && `${minValue}${u} 이상`, maxValue != null && `${maxValue}${u} 이하`].filter(Boolean).join(' ')
-  const one = categorical ?? value
-  return range || (one == null ? '값 없음' : `${one}${u}`)
 }
 
 // 명세(T-03)의 모양이 아니면 등록될 내용을 숨기지 않게 받은 그대로 보여 줌

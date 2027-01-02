@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { excludedOf, judgedOf, shownOf, specOf, stateOf, type Run, type Vendor } from './recommend.ts'
+import { evidenceOf, excludedOf, judgedOf, judgmentsOf, shownOf, specOf, stateOf, type Evidence, type Run, type Vendor } from './recommend.ts'
 
 const vendor: Vendor = { vendorId: 1, vendorName: '한빛정밀', isExistingSupplier: true, erpTradingStatus: 'TRADABLE', rank: 1, reason: '', specMatch: 'PARTIAL', matchedSpecCount: 3, totalSpecCount: 4, judgments: [] }
-const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, vendors: [vendor], ...change })
+const judge = (verdict: 'MET' | 'UNKNOWN', criterionKey = 'mock', isRequired = false) => ({ criterionKey, isRequired, verdict })
+const run = (change: Partial<Run> = {}): Run => ({ evalRunId: 'r1', trigger: 'PR_REGISTERED', criteria: [], status: 'DONE', result: 'RECOMMENDED', noneReason: null, exclusions: [], hasMore: false, isFallbackModel: false, vendors: [vendor], ...change })
 
 test('맞는 업체가 없는 것과 조회하지 못한 것을 구분함', () => {
   const none = stateOf(run({ result: 'NONE', noneReason: 'NO_CANDIDATE', vendors: [] }))!
@@ -36,7 +37,7 @@ test('5곳 미만일 때만 제외한 업체 수를 알림', () => {
 test('스펙과 조건 판정을 수로 보여 줌', () => {
   assert.deepEqual(specOf(vendor), { text: '일부 일치', tone: 'warn', sub: '4개 중 3개' })
   assert.deepEqual(specOf({ ...vendor, specMatch: 'PENDING' }), { text: '스펙 검증 보류', tone: 'unk', sub: undefined })
-  assert.deepEqual(judgedOf({ ...vendor, judgments: [{ verdict: 'MET' }, { verdict: 'UNKNOWN' }] }), { text: '2개 중 1개 충족', sub: '미확인 1개' })
+  assert.deepEqual(judgedOf({ ...vendor, judgments: [judge('MET'), judge('UNKNOWN')] }), { text: '2개 중 1개 충족', sub: '미확인 1개' })
 })
 
 test('근거를 조사하는 동안과 마치지 못했을 때는 앞 추천을 보여 줌', () => {
@@ -69,4 +70,22 @@ test('다시 평가하다 한도에 닿은 것과 조회하지 못한 것을 구
     assert.doesNotMatch(String(why({ status: 'FAILED' })), /한도|조회/)
     assert.match(stateOf(again({ status: 'STOPPED' }))!.text, /^정해진 한도에 닿아/) // 앞 추천이 없음
   }
+})
+
+test('미확인 조건은 판정 목록에 없어도 사유와 함께 나오고 필수 조건을 표시함', () => {
+  const found = { judgments: [{ criterionKey: 'A', criterionSource: 'PR_EXTRA', verdict: 'UNKNOWN', reason: '판단하지 않음', evidences: [] }], unknownItems: [{ criterionKey: 'A', reason: 'CONFLICT', needed: 'product_certification' }, { criterionKey: 'B', reason: 'NO_RESULT' }, { criterionKey: 'C', reason: 'NO_RESULT', needed: 'new_code' }] } as unknown as Evidence
+  const [a, b, c] = judgmentsOf(found, { ...vendor, judgments: [judge('UNKNOWN', 'A', true)] }, [])
+  assert.equal(a.label, '이번 요청 조건 · 필수')
+  assert.equal(a.missing, '자료끼리 내용이 다름 · 필요한 자료: 제품 인증')
+  assert.equal(b.result, '미확인')
+  assert.equal(b.missing, '찾아봤지만 자료가 없음')
+  assert.equal(c.missing, '찾아봤지만 자료가 없음') // 모르는 항목 코드는 보여 주지 않음
+})
+
+test('근거 주소는 웹 주소일 때만 링크로 만듦', () => {
+  assert.equal(evidenceOf({ evidenceId: 'e', sourceUrl: 'https://a.example.com/x?y=1' }).host, 'a.example.com')
+  for (const sourceUrl of ['javascript:alert(1)', '/files/1', '', null]) assert.equal(evidenceOf({ evidenceId: 'e', sourceUrl }).href, undefined)
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+  assert.match(evidenceOf({ evidenceId: 'e', referenceDate: today }).text, /^\d+년 \d+월 \d+일 기준$/)
+  assert.equal(evidenceOf({ evidenceId: 'e', locator: '3쪽', capturedAt: '2020-01-01T00:00:00Z' }).text, '3쪽 · 2020년 1월 1일 수집')
 })

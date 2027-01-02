@@ -50,6 +50,7 @@ test('내 요청은 마지막으로 끝난 단계를 보여 줌', () => {
   const r: MyRequest = { purchaseRequestId: 'p', erpPrNo: 'PR-1', registeredAt: '2026-12-26T03:00:00Z', itemNames: ['볼트', '너트'], stage: 'RFQ', onHold: true, asOf: '' }
   assert.deepEqual(requestItem(r, now), { id: 'p', title: '볼트 외 1개', pr: 'PR-1', sub: '견적 요청 완료 · 보류 중 · 등록 12월 26일', action: '진행 보기', ask: 'PR-1 진행 상황을 알려 주세요' })
   assert.equal(requestItem({ ...r, stage: null, onHold: false }, now).sub, '업체 추천 전 · 등록 12월 26일')
+  assert.equal(requestItem({ ...r, registeredAt: null }, now).sub, '견적 요청 완료 · 보류 중')
   assert.equal(requestItem({ ...r, deletedAt: '2026-12-27T00:00:00Z' }, now).sub, '삭제됨 · 등록 12월 26일')
 })
 

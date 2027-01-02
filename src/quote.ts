@@ -46,7 +46,9 @@ export const NAMES: Record<string, string> = {
 
 export const won = (v: string) => `${Number(v).toLocaleString('ko-KR')}원`
 export const day = (v: string) => new Date(`${v}T00:00:00Z`).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
-export const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? at : at && [at.mail && `본문 ${at.mail}`, at.pdf && `PDF ${at.pdf}`].filter(Boolean).join(', ')
+// 'pdf:L5'는 PDF를 글로 바꾼 파일의 줄이라 변환본이라고 적음
+const spot = (at: string, from = '') => /^(mail|pdf):L\d+$/.test(at) ? `${at.startsWith('mail') ? '본문' : '변환본'} ${at.split(':L')[1]}번째 줄` : from + at
+export const place = (at: Quote['sourceLocations'][string]) => typeof at === 'string' ? spot(at) : at && [at.mail && spot(at.mail, '본문 '), at.pdf && spot(at.pdf, 'PDF ')].filter(Boolean).join(', ')
 
 // 납기일과 납기 일수는 한쪽이 날짜, 다른 쪽이 일수로 올 수 있음. 숫자나 날짜가 아니면 원문 그대로 보임
 export function shown(name: string, value: string, uom: string | null) {
@@ -120,8 +122,8 @@ export function rowsOf(q: Quote, today: string): Row[] {
     return [{ label, value: value || (unlike.length ? '본문과 PDF가 달라요' : '확인 안 됨'), notes: [
       ...unlike.flatMap((m) => [
         names.length > 1 && `${prefix(m.name)}본문과 PDF가 달라요`,
-        m.mailValue && `메일 본문: ${shown(m.name, m.mailValue, q.uom)}${m.mailLocation ? ` (${m.mailLocation})` : ''}`,
-        m.pdfValue && `PDF: ${shown(m.name, m.pdfValue, q.uom)}${m.pdfLocation ? ` (${m.pdfLocation})` : ''}`,
+        m.mailValue && `메일 본문: ${shown(m.name, m.mailValue, q.uom)}${m.mailLocation ? ` (${spot(m.mailLocation)})` : ''}`,
+        m.pdfValue && `PDF: ${shown(m.name, m.pdfValue, q.uom)}${m.pdfLocation ? ` (${spot(m.pdfLocation)})` : ''}`,
       ]),
       ...all.map((m) => !unlike.includes(m) && `${prefix(m.name)}담당자가 맞지 않는 값으로 표시했어요.${why(m.name)}`),
       ...names.map((n) => !!value && names.length > 1 && is(n, 'UNVERIFIED') && !(label === '납기' && settled) && `${prefix(n)}확인 안 됨`),

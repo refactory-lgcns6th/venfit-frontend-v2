@@ -51,6 +51,7 @@ test('묶인 값은 다른 항목에만 이름을 붙이고, 확인된 값은 �
   assert.deepEqual(row({ leadTimeBasis: null, mismatches: [unlike('leadTimeBasis', 'BUSINESS_DAYS', 'CALENDAR_DAYS')] }, '납기'), { label: '납기', value: '10일 (영업일인지 달력일인지 확인 안 됨)', notes: ['영업일·달력일: 본문과 PDF가 달라요', '메일 본문: 영업일', 'PDF: 달력일'] })
   assert.deepEqual(row({ leadTimeDays: null, mismatches: [unlike('deliveryDate', '2027-01-15', '10')] }, '납기'), { label: '납기', value: '본문과 PDF가 달라요', notes: ['납기일: 본문과 PDF가 달라요', '메일 본문: 2027년 1월 15일', 'PDF: 10일'] })
   assert.deepEqual(row({ mismatches: [unlike('deliveryRaw', '협의', '추후 안내')] }, '납기')?.notes, ['납기 원문: 본문과 PDF가 달라요', '메일 본문: 협의', 'PDF: 추후 안내'])
+  assert.deepEqual(row({ mismatches: [{ ...unlike('deliveryRaw', '협의', '추후 안내'), mailLocation: 'mail:L3', pdfLocation: 'pdf:L8' }] }, '납기')?.notes, ['납기 원문: 본문과 PDF가 달라요', '메일 본문: 협의 (본문 3번째 줄)', 'PDF: 추후 안내 (변환본 8번째 줄)'])
   assert.equal(row({ uom: null, mismatches: [unlike('uom', 'EA', 'BOX')] }, '수량')?.value, '100')
   assert.deepEqual(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes, ['납기 일수: 확인 안 됨'])
 })
@@ -60,6 +61,8 @@ test('기한이 지난 견적과 담당자가 확인한 값, 원문 위치를 �
   assert.deepEqual(row({ validUntil: '2026-12-29' }, '유효기한')?.notes, [])
   assert.deepEqual(row({ fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽' } } }, '최종 금액')?.notes, ['담당자가 확인한 값이에요.', '위치: 본문 3번째 줄, PDF 1쪽'])
   assert.deepEqual(row({ sourceLocations: { finalAmount: '1쪽' } }, '최종 금액')?.notes, ['위치: 1쪽'])
+  assert.deepEqual(row({ sourceLocations: { finalAmount: 'pdf:L8' } }, '최종 금액')?.notes, ['위치: 변환본 8번째 줄'])
+  assert.deepEqual(row({ sourceLocations: { finalAmount: { mail: 'mail:L3', pdf: 'pdf:L8' } } }, '최종 금액')?.notes, ['위치: 본문 3번째 줄, 변환본 8번째 줄'])
 })
 
 test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 함께 보임', () => {

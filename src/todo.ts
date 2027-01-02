@@ -7,7 +7,7 @@ export type Task = { type: string; purchaseRequestId: string; purchaseRequestLin
 export type Briefing = { groups: Partial<Record<(typeof GROUPS)[number], Task[]>>; asOf: string }
 export type Row = Task & { group: (typeof GROUPS)[number] }
 export type PurchaseRequest = { erpPrNo: string; lines: { purchaseRequestLineId: string; itemName: string; closedAt?: string }[] }
-export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
+export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string | null /* 등록 직후에는 없음 */; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
 
 // 화면에 보일 한 줄. ask가 없으면 누를 수 없음
 export type Item = { id: string; title: string; pr?: string; sub: string; action: string; ask?: string; request?: string /* 상세를 열 구매요청 */ }
@@ -29,7 +29,7 @@ const TYPES: Record<string, [string, string, string]> = {
 const STAGES: Record<string, string> = { RECOMMEND: '업체 추천 완료', RFQ: '견적 요청 완료', REPLY: '업체 회신 도착', COMPARE: '견적 비교 완료', ERP_TRANSFER: 'ERP 전송 완료' }
 
 export const rowsOf = (b: Briefing) => GROUPS.flatMap((group) => (b.groups[group] ?? []).map((t): Row => ({ ...t, group })))
-const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ')
+const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ')
 
 // pr이 undefined면 읽는 중, null이면 읽지 못함. 어느 건인지 알 수 없으면 ask가 없음
 export function taskItem(t: Row, pr: PurchaseRequest | null | undefined, now = new Date()): Item {
@@ -53,7 +53,7 @@ export const requestItem = (r: MyRequest, now = new Date()): Item => ({
   id: r.purchaseRequestId,
   title: more(r.itemNames, '개') ?? '품목 미확인',
   pr: r.erpPrNo,
-  sub: join(r.deletedAt ? '삭제됨' : r.stage ? STAGES[r.stage] ?? '진행 단계를 확인할 수 없음' : '업체 추천 전', !r.deletedAt && r.onHold && '보류 중', `등록 ${whenOf(r.registeredAt, now)}`),
+  sub: join(r.deletedAt ? '삭제됨' : r.stage ? STAGES[r.stage] ?? '진행 단계를 확인할 수 없음' : '업체 추천 전', !r.deletedAt && r.onHold && '보류 중', r.registeredAt && `등록 ${whenOf(r.registeredAt, now)}`),
   action: '진행 보기',
   ask: `${r.erpPrNo} 진행 상황을 알려 주세요`,
 })

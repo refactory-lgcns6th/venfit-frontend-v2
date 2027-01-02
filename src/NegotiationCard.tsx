@@ -61,7 +61,7 @@ export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync,
   })
   const paused = !!ask.stuck?.paused
   useEffect(() => { if (paused) onChanged() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
-  useEffect(() => { if (ask.stuck?.taken || (paused && sync === 'done' && !held)) ask.recheck() }, [rfq]) // 재개했거나, 이어받은 작업이 제안했을 수 있음
+  useEffect(() => { if (sync === 'done' && (ask.stuck?.taken || (paused && !held))) ask.recheck() }, [rfq, sync]) // 재개했거나, 이어받은 작업이 제안했을 수 있음
 
   const vendors = vendorsOf(rfq)
   const talking = vendors.filter((v) => v.negotiating)
@@ -73,7 +73,7 @@ export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync,
   // 제안을 기다리다 협상을 모두 끝냈으면 더 알리지 않음. 접수되지 않은 까닭은 알림
   const asking = !!ask.task && (!ask.task.taskRunId || !!talking.length || sync !== 'done')
   const stuck = talking.length || !(ask.task?.taskRunId || ask.stuck?.text === HALTED) ? ask.stuck : undefined
-  const waitsHold = paused && held
+  const waitsHold = held && (!ask.stuck || paused) // 접수한 뒤 바로 보류하면 작업이 시작되지 않고 기다림
   const failed = sync === 'failed'
   if (!shown && !talking.length && (locked || !(open.length || asking || stuck))) return null
   return (

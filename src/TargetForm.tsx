@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { api, type ApiError } from './api'
 import { changesOf, editOf, needsAck, rebased, refusedOf, type Edit, type Target, type Vendor } from './nego'
 import { dateOf } from './rfq'
@@ -7,13 +7,16 @@ import { keepUnsent, unsentOf } from './unsent'
 import { useQuoteSave } from './useQuoteSave'
 
 const TARGET = { it: '이 협상 목표를', its: '협상의', refusedOf }
+const ENDED = '협상을 끝냈어요.'
 
 type Props = {
   empNo: string
   path: string
   vendor: Vendor
   now: Target
-  open: boolean // 지금도 바꿀 수 있음
+  top: RefObject<HTMLElement | null> // 누를 것이 모두 사라졌을 때 초점을 둘 곳
+  readOnly: boolean // 끝난 업무이거나 업체를 선정함
+  negotiating: boolean
   fresh: boolean // 목표와 협상 상태를 방금 읽음. 아니면 다시 읽는 중이거나 읽지 못함
   onChanged: () => void
   onGone: (text: string) => void
@@ -21,13 +24,15 @@ type Props = {
 }
 
 // 협상 목표를 고치고(U-076) 재확인하고(U-126) 승인하거나(U-077) 협상을 끝냄(U-081). 목표 승인은 메일 발송 승인이 아님
-export function TargetForm({ empNo, path, vendor, now, open, fresh, ...on }: Props) {
+export function TargetForm({ empNo, path, vendor, now, top, readOnly, negotiating, fresh, ...on }: Props) {
+  const open = !readOnly && negotiating
   const closing = `/rfq-vendors/${encodeURIComponent(vendor.rfqVendorId)}/negotiation-closure`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 닫기 전에 고치던 값
   const [reason, setReason] = useState(() => unsentOf(empNo, closing))
   const [asking, setAsking] = useState(false) // 묻는 동안 협상이 끝나도 창을 그대로 둠
-  const { box, saving, status, hidden, save, say } = useQuoteSave(path, open, on, TARGET)
-  const trying = useRef<{ text: string; done: (now: Target, open: boolean) => boolean }>(undefined) // 됐는지 모르는 일
+  const { box, saving, status, said, hidden, save, say } = useQuoteSave(path, open, on, TARGET)
+  const before = useRef(open)
+  const trying = useRef<{ text: string; done: (now: Target, ended: boolean) => boolean }>(undefined) // 됐는지 모르는 일
   const sure = useRef<HTMLDialogElement>(null)
   const id = useId()
 
@@ -48,7 +53,7 @@ export function TargetForm({ empNo, path, vendor, now, open, fresh, ...on }: Pro
   }
 
   // 응답을 받지 못했어도 다시 읽은 목표로 됐는지 알 수 있음
-  const act = (send: () => Promise<unknown>, what: string, again: string, text: string, done: (now: Target, open: boolean) => boolean, after?: () => void) => {
+  const act = (send: () => Promise<unknown>, what: string, again: string, text: string, done: (now: Target, ended: boolean) => boolean, after?: () => void) => {
     trying.current = { text, done }
     save(() => send().catch((e: ApiError) => {
       if (!unsure(e) && e.code !== 'SUPERSEDED') trying.current = undefined // 되지 않은 것이 확실함
@@ -59,13 +64,18 @@ export function TargetForm({ empNo, path, vendor, now, open, fresh, ...on }: Pro
       return text
     })
   }
+  // 협상을 다시 시작했으면 앞 협상의 결과를 지움
+  useEffect(() => {
+    if (open && (!before.current || said === ENDED)) say()
+    before.current = open
+  }, [open])
   useEffect(() => {
     if (saving || !fresh) return
     if (editing?.sent && !changed) {
       if (box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true }) // 쓰던 칸이 사라짐
       change()
       say('고친 목표를 저장했어요.')
-    } else if (trying.current?.done(now, open)) say(trying.current.text)
+    } else if (trying.current?.done(now, !readOnly && !negotiating /* 업무가 끝나 바꿀 수 없게 된 것은 협상을 끝낸 것이 아님 */)) say(trying.current.text)
     else return
     trying.current = undefined
   }, [now, open, saving, fresh])
@@ -86,7 +96,7 @@ export function TargetForm({ empNo, path, vendor, now, open, fresh, ...on }: Pro
       write('')
       change()
     }
-    act(() => api('POST', closing, { body: { endReason: reason.trim() }, idempotencyKey: crypto.randomUUID() }), '협상 상태를', '협상이 끝났는지 확인하지 못했어요.', '협상을 끝냈어요.', (_, open) => !open && (ended(), true), ended)
+    act(() => api('POST', closing, { body: { endReason: reason.trim() }, idempotencyKey: crypto.randomUUID() }), '협상 상태를', '협상이 끝났는지 확인하지 못했어요.', ENDED, (_, over) => over && (ended(), true), ended)
   }
 
   if (hidden && !asking) return null
@@ -132,7 +142,7 @@ export function TargetForm({ empNo, path, vendor, now, open, fresh, ...on }: Pro
           <p className="muted">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 해요.'}</p>
         </>
       )}
-      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={() => setAsking(false)} onKeyDown={(e) => e.stopPropagation() /* Esc가 패널까지 닫지 않게 함 */}>
+      <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={() => { setAsking(false); if (!open) top.current!.focus({ preventScroll: true }) /* 창을 연 버튼이 사라짐 */ }} onKeyDown={(e) => e.stopPropagation() /* Esc가 패널까지 닫지 않게 함 */}>
         <h2 id={id + 'ask'}>{vendor.name} 협상을 끝낼까요?</h2>
         <p>승인하지 않은 목표와 아직 보내지 않은 협상 메일은 닫혀요. 이 업체의 최신 견적으로 최종 검토를 진행해요.</p>
         <form onSubmit={(e) => e.preventDefault()}>

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './format'
 import { basisOf, goalOf, needsAck, olderOf, rowsOf, standingOf, type Sync, type Target, type Targets, type Vendor } from './nego'
@@ -45,6 +45,10 @@ export function TargetPanel({ empNo, vendor, sync, readOnly, changes, onChanged,
     return () => stop.abort()
   }, [path, changes])
 
+  // 쓰던 칸이 사라져도 초점을 패널 안에 둠
+  const inside = !!top.current?.closest('.panel')?.contains(document.activeElement)
+  useLayoutEffect(() => { if (inside && document.activeElement === document.body) top.current!.focus({ preventScroll: true }) })
+
   const now = versions?.[0]
   const old = olderOf(versions)
   const negotiating = vendor.negotiating && now?.status !== 'CLOSED' // 다른 곳에서 끝낸 협상은 목표가 닫혀 있음
@@ -65,7 +69,7 @@ export function TargetPanel({ empNo, vendor, sync, readOnly, changes, onChanged,
             {rowsOf(now).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.now}<small>AI 제안: {r.proposed}</small>{r.edited && <small>담당자 수정: {r.edited}</small>}</dd></Fragment>)}
           </dl>
           {now.isFallbackModel && !needsAck(now) && <p className="muted">대체 모델이 제안한 목표예요. 담당자가 내용을 확인했어요.</p>}
-          <TargetForm empNo={empNo} path={path} vendor={vendor} now={now} open={!readOnly && negotiating} fresh={state === 'done' && sync === 'done'} onChanged={onChanged} onGone={setLost} onSignedOut={onSignedOut} />
+          <TargetForm empNo={empNo} path={path} vendor={vendor} now={now} top={top} readOnly={readOnly} negotiating={negotiating} fresh={state === 'done' && sync === 'done'} onChanged={onChanged} onGone={setLost} onSignedOut={onSignedOut} />
           {!!now.basis.length && (
             <section className="panel-part">
               <h3 className="panel-sec">산정 근거</h3>

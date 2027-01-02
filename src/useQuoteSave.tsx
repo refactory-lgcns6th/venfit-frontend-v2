@@ -47,5 +47,5 @@ export function useQuoteSave(key: string, open: boolean, { onChanged, onGone, on
       {result && <p className={result.bad && 'err'}>{result.lost && !open ? `응답을 받지 못했고 그사이 ${target.its} 상태가 바뀌었어요. 지금 내용을 확인해 주세요.` : result.text}</p>}
     </div>
   )
-  return { box, saving, status, hidden: !open && !result && !saving /* 저장하는 사이 바꿀 수 없게 됐으면 결과만 남김 */, save, say: (text?: string) => setResult(text ? { text } : undefined) }
+  return { box, saving, status, said: result?.text, hidden: !open && !result && !saving /* 저장하는 사이 바꿀 수 없게 됐으면 결과만 남김 */, save, say: (text?: string) => setResult(text ? { text } : undefined) }
 }

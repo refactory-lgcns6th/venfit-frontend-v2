@@ -60,7 +60,7 @@ export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: 
     <Panel title={what} onClose={onClose}>
       <div className="panel-sum" ref={top} tabIndex={-1}><b>{sent ? detail.prNo : request?.erpPrNo ?? '구매요청'}</b>{request && <span>품목 {request.lines.length}개 · {momentOf(request.asOf)} 기준</span>}</div>
       <div role="status" className="panel-state">
-        {state === 'loading' && <p className="muted">{what}를 불러오고 있어요.</p>}
+        {state === 'loading' && !read && <p className="muted">{what}를 불러오고 있어요.</p>}
         {state === 'failed' && <p className="err">{gone?.text ?? (read ? '최신 내용을 불러오지 못했어요. 아래는 앞서 확인한 내용이에요.' : `${what}를 불러오지 못했어요.`)}</p>}
         {partial && state !== 'failed' && <p>ERP에서 최신 내용을 확인하지 못해 저장된 내용을 보여 드려요.</p>}
         {missing > 0 && state !== 'failed' && <p>알림에 온 품목 {missing}개는 확인하지 못했어요.</p>}

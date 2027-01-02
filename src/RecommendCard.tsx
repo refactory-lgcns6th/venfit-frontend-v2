@@ -261,6 +261,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
   const sent = underway(rfq)
   const pickable = !!run && choosable(run) && !readOnly && !closed
+  const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const drafting = draft.task?.about ?? (drafted && !drafted.seen ? drafted.vendorIds : []) // 결과를 읽을 때까지 만드는 중으로 봄
@@ -282,7 +283,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const comparable = !hidden && sent.some((v) => v.replied)
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
-    pickable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
+    removable && (pending.length ? '저장하고 있어요.' : chosen.length ? `${chosen.length}곳 골랐어요. 메일은 아직 보내지 않았어요.` : !pickable || drafting.length || usedUp(run, sent) ? '' : sent.length ? '더 요청할 업체가 있으면 골라 주세요.' : '견적을 요청할 업체를 골라 주세요.'),
     drafting.length > 0 && !closed && onTrack(draft) && (held ? `보류 중이에요. 재개하면 ${drafting.length}곳의 견적요청 메일 초안을 만들어요.` : `${drafting.length}곳의 견적요청 메일 초안을 만들고 있어요.`),
     rfq === undefined && !rfqFailed && pickable && chosen.length > 0 && '견적요청 상태를 불러오고 있어요.',
     !!waiting && `${waiting}곳의 메일 초안을 만들었어요. 승인하기 전에는 메일이 나가지 않아요.`,
@@ -297,7 +298,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     run?.next?.stopped && !asking && `${run.next.stopped} 앞에서 추천한 결과를 보여 드려요.`,
   ].filter((text) => typeof text === 'string' && text !== '') as string[]
   const wrong = hidden ? [] : [
-    ...pickable ? refused : [],
+    ...removable ? refused : [],
     ...[draft, more].flatMap((t) => t.stuck && !onTrack(t) ? [t.stuck.text] : []),
     ...[{ by: DIG, job: dig }, { by: RERUN, job: rerun }].flatMap(({ by, job }) => job.stuck && !onTrack(job) && (job.stuck.text !== WORK[by].halted || working === by) ? [job.stuck.text] : []),
     ...rfqFailed ? [`견적요청 상태를 불러오지 못했어요.${pickable && chosen.length ? ' 확인한 뒤에 초안을 만들 수 있어요.' : ''}`] : [],
@@ -354,7 +355,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       )}
       {run && shown && <EvidencePanel key={shown.vendorId} lineId={lineId} run={run} vendor={shown} busy={reading} onDig={canDig ? (metaCodes) => { onPanel(); digMore([{ vendorId: shown.vendorId, metaCodes }]) } : undefined} onGone={() => setTries((n) => n + 1)} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} onSignedOut={onSignedOut} />}
       {notes.length > 0 && <div className="card-note">{notes.map((note) => <p key={note as string}>{note}</p>)}</div>}
-      {pickable && elsewhere.length > 0 && (
+      {removable && elsewhere.length > 0 && (
         <div className="card-note">{elsewhere.map((v) => (
           <p key={v.vendorId}>표에 없는 업체도 골라져 있어요: {nameOf(v)} <button type="button" className="link" aria-label={`${nameOf(v)} 대상에서 빼기`} disabled={!!pending.length} onClick={() => {
             box.current!.focus({ preventScroll: true }) // 빼면 버튼이 사라짐

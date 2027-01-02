@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { Card } from './Card'
 import { rankedOf, type Review } from './review'
 import { dateOf } from './rfq'
-import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf, type Targets } from './select'
+import { blockedOf, excludedOf, keyFor, missed, recoveredOf, running, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf, type Targets } from './select'
 
 type Props = {
   lineId: string
@@ -21,15 +21,12 @@ type Props = {
 const keys = new Map<string, string>() // 응답을 못 받고 닫았다 다시 눌러도 한 번만 나가게 화면 밖에 둠
 const unsureLines = new Set<string>() // 선정 요청을 보냈는데 됐는지 모르는 품목. 카드를 새로 열어도 알림
 
-const running = new Map<string, Promise<string>>() // 품목마다 처리하는 중인 선정. 그사이 카드를 새로 열어도 다른 업체를 또 고르지 않게 함
-const SELECTING = '업체를 선정하고 있어요.'
-
 // 업체 선정과 ERP 전송을 한 번에 승인함(U-096). 되돌릴 수 없음
 export function SelectCard({ lineId, review, held, waiting, onReview, onStay, onSending, onSelected, onRefused, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [state, setState] = useState<'loading' | 'done' | 'none' | 'failed'>('loading') // none이면 전송 묶음이 아직 없음
   const [error, setError] = useState<string>()
-  const [doing, setDoing] = useState(running.has(lineId) ? SELECTING : undefined)
+  const [doing, setDoing] = useState<string>()
   const [tries, setTries] = useState(0)
   const [picked, setPicked] = useState<{ rfqVendorId: string; name: string }>()
   const [reason, setReason] = useState('')
@@ -72,12 +69,9 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     setTries((n) => n + 1)
   }
 
-  const hold = () => {
+  const run = async (what: string, work: () => Promise<void>, selecting = true) => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 저장하는 동안 누른 버튼을 쓸 수 없음
-  }
-
-  const run = async (what: string, work: () => Promise<void>, selecting = true) => {
     setDoing(what)
     setError(undefined)
     onSending(true)
@@ -85,6 +79,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
       await work()
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      if (!box.current && selecting) missed.set(lineId, e as ApiError)
       if (!box.current || onRefused((e as ApiError).code)) return
       setError(unselectedOf(e as ApiError, selecting))
       again()
@@ -93,11 +88,6 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
       onSending(false)
     }
   }
-
-  useEffect(() => { // 앞 카드에서 보낸 선정이 끝나면 그 결과를 보여 줌
-    const sent = running.get(lineId)
-    if (sent) void run(SELECTING, () => sent.then(onSelected))
-  }, [lineId])
 
   // U-142
   const acknowledge = () => run('저장하고 있어요.', async () => {
@@ -109,18 +99,16 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     if (Date.now() - openedAt.current < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
     sure.current!.close()
     const body = { quoteComparisonId: review.quoteComparisonId, rfqVendorId: picked!.rfqVendorId, selectionReason: reason.trim(), draftId: found!.draftId, versionNo: found!.versionNo, approvedPayloadHash: found!.payloadHash }
-    const lost = unsureLines.has(lineId)
-    unsureLines.add(lineId)
-    const sent = api<{ status: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfers`, { body, idempotencyKey: keyFor(keys, JSON.stringify(body)) }).then(({ status }) => {
+    running.set(lineId, run('업체를 선정하고 있어요.', async () => {
+      const lost = unsureLines.has(lineId)
+      unsureLines.add(lineId)
+      const { status } = await api<{ status: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfers`, { body, idempotencyKey: keyFor(keys, JSON.stringify(body)) }).catch((e: ApiError) => {
+        if (!staysUnsure(e, lost)) unsureLines.delete(lineId)
+        throw e
+      })
       unsureLines.delete(lineId)
-      return selectedOf(status)
-    }, (e: ApiError) => {
-      if (!staysUnsure(e, lost)) unsureLines.delete(lineId)
-      throw e
-    }).finally(() => running.delete(lineId))
-    running.set(lineId, sent)
-    hold()
-    void run(SELECTING, () => sent.then(onSelected))
+      onSelected(selectedOf(status))
+    }).finally(() => running.delete(lineId)))
   }
 
   const today = dateOf(new Date())
@@ -137,7 +125,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
           {doing && <p className="muted">{doing}</p>}
           {unsure && <p className="err">{UNSURE}</p>}
           {error && !doing && <p className="err">{error}</p>}
-          {state === 'loading' && !doing && <p className="muted">ERP로 보낼 견적을 확인하고 있어요.</p>}
+          {state === 'loading' && <p className="muted">ERP로 보낼 견적을 확인하고 있어요.</p>}
           {state === 'none' && <p>ERP로 보낼 견적 목록을 벤핏이 아직 준비하지 못했어요. 준비되면 업체를 선정할 수 있어요.</p>}
           {held && <p>보류 중이라 업체를 선정할 수 없어요. 재개한 뒤 선정해 주세요.</p>}
           {blocked && <p>{blocked}</p>}
@@ -172,7 +160,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
         <div className="card-foot">
           {(state === 'none' || state === 'failed' || blocked || unsure) && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { setError(undefined); again() }}>다시 확인</button>}
           {found && !blocked && (needsAck
-            ? <button type="button" className="btn btn-pri" disabled={locked} onClick={() => { hold(); void acknowledge() }}>추천 이유를 확인했어요</button>
+            ? <button type="button" className="btn btn-pri" disabled={locked} onClick={() => void acknowledge()}>추천 이유를 확인했어요</button>
             : !held && rankedOf(review.rows).map(({ rfqVendorId, name }, i) => (
               <button key={rfqVendorId} type="button" className={`btn ${i ? 'btn-sec' : 'btn-pri'}`} disabled={locked} onClick={() => { if (picked?.rfqVendorId !== rfqVendorId) setReason(''); setPicked({ rfqVendorId, name }); openedAt.current = Date.now(); sure.current!.showModal() }}>{name} 선정하기</button>
             )))}

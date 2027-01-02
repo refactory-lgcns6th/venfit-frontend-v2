@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
-import { LinkForm } from './LinkForm'
+import { attributed, LinkForm, linking } from './LinkForm'
 import { Panel } from './Panel'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
@@ -43,7 +43,7 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
     setState('loading')
     api<Reply[]>('GET', `/rfqs/${encodeURIComponent(rfqId)}/replies?${new URLSearchParams({ rfqVendorId })}`, { signal: stop.signal }).then(
       (list) => {
-        setReplies(newestFirst(list))
+        setReplies(newestFirst(list).map((r) => r.processStatus === 'LINK_WAIT' && attributed.has(r.mailMessageId) ? { ...r, processStatus: 'LINKED' } : r))
         setGone(undefined)
         setState('done')
         if (veiled.current) onChanged()
@@ -73,7 +73,8 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
   const refresh = (to?: string[] | string) => {
     reread()
     setLinked(typeof to === 'string' ? to : !to ? '이미 연결됐거나 후보에서 빠진 회신이에요.' : to.includes(rfqVendorId) ? '회신을 연결했어요.' : '회신을 연결했어요. 고른 견적요청에서 볼 수 있어요.')
-    setAnswer({}) // 질문으로 연결하면 답변이 다시 필요해짐
+    if (Array.isArray(to)) marks.delete(rfqVendorId) // 질문으로 연결하면 답변이 다시 필요해짐
+    setAnswer((now) => now.saving ? now : {})
     setReplies(undefined)
     onChanged()
   }
@@ -140,7 +141,7 @@ function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessag
 
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
 export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; onChanged: (to?: string[] | string) => void; onSignedOut: () => void }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(linking.has(reply.mailMessageId)) // 연결하는 중이면 결과를 이어 보게 펼침
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)

@@ -2,9 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { FindRfq } from './FindRfq'
 import { labelOf, linkedAt, mergeFound, TYPES, unpicked, type Candidate, type Found, type Item, type ReceivedMail } from './reply'
+import { unsure } from './select'
 import { keepUnsent, unsentOf } from './unsent'
 
 type Props = { empNo: string; mailMessageId: string; candidates: Candidate[]; here: string; onLinked: (to?: string[] | string) => void; onSignedOut: () => void }
+
+type Done = { to?: string[] | string; error?: string; signedOut?: true }
+// 연결하거나 빼는 중인 회신. 패널이나 화면을 새로 열어도 진행과 결과를 이어 보고, 끝나기 전에 다른 곳에 연결하지 않게 함
+export const linking = new Map<string, { what: string; removing: boolean; done: Promise<Done> }>()
+export const attributed = new Set<string>() // 연결된 회신. 되돌릴 수 없으므로 늦은 조회에 연결 전으로 나와도 다시 묻지 않음
 
 // 어느 견적요청의 회신인지 담당자가 정함(U-062). 아닌 후보는 뺄 수 있음(U-149). 후보가 없으면 구매요청 번호로 찾아 고름
 export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onSignedOut }: Props) {
@@ -40,57 +46,57 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
   }, [tries])
 
   // ALREADY_ATTRIBUTED. 어디에 연결됐는지 읽지 못해도 회신은 다시 읽음
-  const already = async () => {
+  const already = async (): Promise<Done> => {
+    attributed.add(mailMessageId)
     try {
       const { rfqVendorId } = await api<ReceivedMail>('GET', `/received-messages/${encodeURIComponent(mailMessageId)}`)
-      onLinked(linkedAt(rfqVendorId, [...candidates.map((c) => ({ ...c, item: items?.get(c.rfqId) })), ...found]))
+      return { to: linkedAt(rfqVendorId, [...candidates.map((c) => ({ ...c, item: items?.get(c.rfqId) })), ...found]) }
     } catch (e) {
-      if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
-      onLinked()
+      return (e as ApiError).code === 'AUTH_REQUIRED' ? { signedOut: true } : {}
     }
   }
 
-  const missing = unpicked(picked, type)
-  const link = async () => {
-    if (saving || missing) return
-    setSaving('연결하고 있어요.')
-    setRemoving(false)
+  const run = (what: string, removing: boolean, work: () => Promise<Done>, refused: (e: ApiError) => Done) => {
+    const done = work().catch((e: ApiError) => e.code === 'ALREADY_ATTRIBUTED' ? already() : e.code === 'AUTH_REQUIRED' ? { signedOut: true } as Done : refused(e)).finally(() => linking.delete(mailMessageId))
+    linking.set(mailMessageId, { what, removing, done })
+    void follow()
+  }
+  const follow = async () => {
+    const doing = linking.get(mailMessageId)
+    if (!doing) return
+    setSaving(doing.what)
+    setRemoving(doing.removing)
     setError(undefined)
-    try {
+    const { to, error, signedOut } = await doing.done
+    if (signedOut) return onSignedOut()
+    if (!error) return onLinked(to)
+    setError(error)
+    setSaving(undefined)
+  }
+  useEffect(() => void follow(), [])
+
+  const missing = unpicked(picked, type)
+  const link = () => {
+    if (saving || missing) return
+    run('연결하고 있어요.', false, async () => {
       await api('POST', `/received-messages/${encodeURIComponent(mailMessageId)}/links`, { body: { rfqVendorIds: picked, replyType: type } })
-      onLinked(picked)
-    } catch (e) {
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'ALREADY_ATTRIBUTED') return already()
-      if (code === 'NOT_FOUND') return onLinked() // 다른 담당자가 먼저 연결해 볼 수 없게 됨
-      setError(message)
-      setSaving(undefined)
-    }
+      attributed.add(mailMessageId)
+      return { to: picked }
+    }, (e) => e.code === 'NOT_FOUND' ? {} /* 다른 담당자가 먼저 연결해 볼 수 없게 됨 */ : { error: unsure(e) ? '연결됐는지 확인하지 못했어요. 다시 눌러도 두 번 연결되지 않아요.' : e.message })
   }
 
   const path = `/received-messages/${encodeURIComponent(mailMessageId)}/candidate-exclusions`
   const keep = (c: Candidate, text: string) => keepUnsent(empNo, `${path}/${c.rfqVendorId}`, text)
   // 다시 눌러도 결과가 같음
-  const exclude = async ({ candidate, at }: { candidate: Candidate; at: number }) => {
+  const exclude = ({ candidate, at }: { candidate: Candidate; at: number }) => {
     if (Date.now() - at < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
     sure.current!.close()
     title.current!.focus() // 저장하는 동안 누른 버튼을 쓸 수 없음. 결과가 나올 제목까지 화면을 옮김
-    setSaving('후보에서 빼고 있어요.')
-    setRemoving(true)
-    setError(undefined)
-    try {
+    run('후보에서 빼고 있어요.', true, async () => {
       await api('POST', path, { body: { rfqVendorId: candidate.rfqVendorId, reason: reason.trim() } })
       keep(candidate, '')
-      onLinked(candidate.rfqVendorId === here ? '이 업체의 회신에서 뺐어요.' : candidates.length > 1 ? '후보에서 뺐어요. 남은 후보를 확인해 주세요.' : '후보에서 뺐어요.')
-    } catch (e) {
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      if (code === 'ALREADY_ATTRIBUTED') return already()
-      if (code === 'NOT_FOUND') return onLinked('후보에서 빼지 못했어요. 그사이 연결됐거나 담당자가 바뀌었을 수 있어요.')
-      setError(message)
-      setSaving(undefined)
-    }
+      return { to: candidate.rfqVendorId === here ? '이 업체의 회신에서 뺐어요.' : candidates.length > 1 ? '후보에서 뺐어요. 남은 후보를 확인해 주세요.' : '후보에서 뺐어요.' }
+    }, (e) => e.code === 'NOT_FOUND' ? { to: '후보에서 빼지 못했어요. 그사이 연결됐거나 담당자가 바뀌었을 수 있어요.' } : { error: unsure(e) ? '후보에서 뺐는지 확인하지 못했어요. 다시 빼도 결과가 같아요.' : e.message })
   }
 
   const status = (
@@ -143,9 +149,9 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
               {Object.entries(TYPES).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
             </select>
           </div>
-          <p id={id + 'why'} className="muted">{missing ?? '연결하면 되돌릴 수 없어요.'}</p>
+          <p id={id + 'why'} className="muted">{(!saving && missing) || '연결하면 되돌릴 수 없어요.'}</p>
           <div role="status">{!removing && status}</div>
-          <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={!!saving} onClick={() => void link()} aria-describedby={id + 'why'}>연결하기</button>
+          <button type="button" className="btn btn-pri" disabled={!!missing} aria-disabled={!!saving} onClick={link} aria-describedby={id + 'why'}>연결하기</button>
         </form>
       )}
       <dialog ref={sure} aria-labelledby={id + 'ask'} onKeyDown={(e) => e.stopPropagation() /* Esc가 패널까지 닫지 않게 함 */}>
@@ -158,7 +164,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
             <input id={id + 'reason'} value={reason} required autoFocus maxLength={500} autoComplete="off" onChange={(e) => { setReason(e.target.value); keep(ask!.candidate, e.target.value) }} />
           </div>
           <button type="button" className="btn btn-sec" onClick={() => sure.current!.close()}>돌아가기</button>
-          <button type="button" className="btn btn-pri" disabled={!reason.trim()} onClick={() => void exclude(ask!)}>후보에서 빼기</button>
+          <button type="button" className="btn btn-pri" disabled={!reason.trim()} onClick={() => exclude(ask!)}>후보에서 빼기</button>
         </form>
       </dialog>
     </section>

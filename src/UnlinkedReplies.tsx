@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiPage, goneOf, type ApiError, type Gone } from './api'
 import { whenOf } from './format'
 import { IconChevronRight } from './Icons'
+import { attributed, linking } from './LinkForm'
 import { Panel } from './Panel'
 import type { Unlinked } from './reply'
 import { ReplyItem } from './ReplyPanel'
@@ -38,8 +39,10 @@ export function UnlinkedReplies({ empNo, onSignedOut }: { empNo: string; onSigne
     setBusy(false)
   }
   useEffect(() => {
+    let left = false
     void load()
-    return () => running.current?.abort()
+    for (const { done } of linking.values()) void done.then(() => { if (!left) void load() }) // 다녀오는 사이 끝난 연결을 반영함
+    return () => { left = true; running.current?.abort() }
   }, [])
 
   // 누른 버튼이 사라져도 초점이 남음
@@ -61,7 +64,7 @@ export function UnlinkedReplies({ empNo, onSignedOut }: { empNo: string; onSigne
     ;(row.current ?? section.current!).focus({ preventScroll: true })
   }
 
-  const items = page?.items ?? []
+  const items = (page?.items ?? []).filter((r) => !attributed.has(r.mailMessageId))
   const again = (at: () => HTMLElement) => <button type="button" className="btn btn-sec" aria-disabled={busy} onClick={() => press(at())}>다시 불러오기</button>
   return (
     <>

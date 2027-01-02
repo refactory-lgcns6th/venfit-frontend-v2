@@ -5,13 +5,13 @@ import { CompareCard } from './CompareCard'
 import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
-import { fixing } from './FixForm'
 import { linking } from './LinkForm'
 import { marks } from './ReplyPanel'
 import { rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
+import { changing } from './useQuoteSave'
 import { useTask, type Stuck } from './useTask'
 
 type Props = {
@@ -176,7 +176,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   }
   useEffect(() => { // 다녀오는 사이 끝난 회신 연결과 견적 값을 반영함
     for (const { done } of linking.values()) void done.then(reload)
-    for (const done of fixing.values()) void done.then(reload)
+    for (const done of changing.values()) void done.then(reload)
   }, [])
   // U-050
   const draft = useTask<number[]>(`${path}/rfqs`, {

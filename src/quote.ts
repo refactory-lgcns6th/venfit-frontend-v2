@@ -140,6 +140,10 @@ export type Fix = { name: string; status?: 'BUYER_CONFIRMED' | 'MISMATCH'; value
 // 첨부 없이 본문으로 온 견적은 읽지 못했어도 담당자가 본문을 보고 채울 수 있음
 export const fixable = (q: Pick<Quote, 'status' | 'convertStatus' | 'sourceDocId' | 'sourceCandidates'>) =>
   isRead(q) ? q.status !== 'SUPERSEDED' : q.status === 'EXTRACT_FAILED' && !q.sourceDocId && !q.sourceCandidates.length && q.convertStatus !== 'BLOCKED'
+// 최신으로 정할 수 있는 견적. 읽지 못했거나 이전 견적이 된 것은 안 됨
+export const settleable = (q: Pick<Quote, 'status'>) => ['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE'].includes(q.status)
+// 견적서로 고를 수 있는 PDF. 읽지 못한 견적은 같은 PDF로도 다시 읽을 수 있음
+export const pickableOf = (q: Pick<Quote, 'status' | 'sourceDocId' | 'sourceCandidates'>) => q.status === 'SUPERSEDED' ? [] : q.sourceCandidates.filter((c) => c.rawDocId !== q.sourceDocId || q.status === 'EXTRACT_FAILED')
 const marked = (q: Pick<Quote, 'mismatches'>, { name }: Fix) => q.mismatches.some((m) => m.name === name)
 // 맞지 않다고 표시하려던 항목이 이미 표시됨. 응답을 받지 못했어도 저장된 것
 export const alreadyMarked = (q: Pick<Quote, 'mismatches'>, f: Fix) => f.status === 'MISMATCH' && marked(q, f)

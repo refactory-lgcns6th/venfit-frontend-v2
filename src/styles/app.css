@@ -237,6 +237,7 @@ tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-spa
 .panel-body .err { color: var(--risk); }
 .panel-body > .btn { align-self: flex-start; }
 .panel-state:empty { margin-bottom: -18px; }
+.panel-part .panel-state:empty { margin-bottom: -14px; }
 .panel-sum { display: flex; flex-direction: column; gap: 4px; }
 .panel-sum b { font-size: 18px; font-weight: 600; }
 .panel-sum span { font-size: 13px; color: var(--muted); }
@@ -247,7 +248,13 @@ tbody td.why { min-width: 220px; font-size: 13px; color: var(--ink-2); white-spa
 .ev { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 .ev:last-child { padding-bottom: 0; border-bottom: 0; }
 .ev-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
-.ev-top .v { flex: none; }
+.ev-top .v, .ev-side { flex: none; }
+.ev-side { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.evs { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.panel-part:focus { outline: none; }
+.panel-part > .btn { align-self: flex-start; }
+.panel-part summary { width: fit-content; font-size: 13px; color: var(--accent); cursor: pointer; }
+.panel-part details[open] summary { margin-bottom: 14px; }
 .ev cite { font-size: 12.5px; font-style: normal; color: var(--muted); }
 .ev cite .link { font-size: inherit; white-space: normal; }
 .panel-body .quote { margin: 0 0 6px; padding: 8px 12px; border-left: 2px solid var(--line-strong); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--bg); font-size: 13.5px; color: var(--ink-2); }

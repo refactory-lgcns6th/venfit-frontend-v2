@@ -144,3 +144,45 @@ export function evidenceOf(e: Source) {
   const at = [e.referenceDate && `${dayOf(e.referenceDate)} 기준`, e.capturedAt && `${whenOf(e.capturedAt)} 수집`, e.checkedAt && `${whenOf(e.checkedAt)} 확인`]
   return { href: url?.href, host: url?.host, text: [e.locator, ...at].filter(Boolean).join(' · ') }
 }
+
+export type Trades = { status: string; records: { date: string; itemCode: string | null; itemName: string; qty: string; unitPrice: string | null; leadTimeDays?: number | null; appliedAt: string }[] }
+
+export const NO_TRADE: Record<string, string> = {
+  NONE: 'ERP에 거래 실적이 없어요.',
+  RESTRICTED: 'ERP에서 거래가 제한된 업체라 거래 실적을 보여 드릴 수 없어요.',
+  LOOKUP_FAILED: '업체의 사업자등록번호를 하나로 확인하지 못해 ERP에서 찾지 못했어요. 실적이 없다는 뜻은 아니에요.',
+}
+
+// 최근 거래부터. ERP가 주지 않은 단가와 납기는 비었다고 알림
+export const tradesOf = ({ records }: Trades) => [...records].sort((a, b) => b.date.localeCompare(a.date)).map((r) => ({
+  name: r.itemName === '미확인' ? '품목명 확인 안 됨' : r.itemName, day: dayOf(r.date),
+  text: `수량 ${Number(r.qty).toLocaleString('ko-KR')} · 단가 ${r.unitPrice == null ? '확인 안 됨' : `${Number(r.unitPrice).toLocaleString('ko-KR')}원`} · 납기 ${r.leadTimeDays == null ? '확인 안 됨' : `${r.leadTimeDays}일`}`,
+  note: [r.itemCode && `품목 코드 ${r.itemCode}`, r.appliedAt !== r.date && `${dayOf(r.appliedAt)} 기준`].filter(Boolean).join(' · '),
+}))
+
+type Spec = { name?: string; axis?: string /* 공급 집계는 ERP 원문 그대로라 이름이 다름 */; value: unknown; unit?: string | null }
+// U-047. 등록번호를 확인하지 못했으면 registrations가 비고, 게시 품목(BASE)과 입고 품목(TRANSACTION)이 items에 함께 옴
+export type VendorInfo = {
+  erpVendorCode?: string
+  registrations: { businessRegNo: string; bizStatus: string | null; bizStatusAsOf: string | null }[]
+  items: { rawName: string | null; specs: Spec[]; supplyKind?: string; collectionOrigin: string; referenceDate?: string; checkedAt?: string }[]
+  supplySummaries: { itemName: string; spec: Spec[] }[]
+}
+const ROLE: Record<string, string> = { manufacturer: '제조사', seller: '판매사', supplier: '공급사', brand: '브랜드' }
+const YES: Record<string, string> = { true: '예', false: '아니요' }
+const specsOf = (specs: Spec[]) => specs.map((s) => `${s.name ?? s.axis} ${YES[String(s.value)] ?? s.value}${s.unit ?? ''}`).join(' · ')
+const monthOf = (date: string) => new Date(date).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long' })
+
+// 입고 실적은 제조나 주생산품의 근거가 아니어서 게시 품목과 다르게 적고, 거래일은 기준 월까지만 보임
+export const vendorInfoOf = ({ registrations, items, supplySummaries }: VendorInfo) => ({
+  registrations: registrations.map((r) => ({
+    no: r.businessRegNo.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3'),
+    status: r.bizStatus ? `${r.bizStatus}${r.bizStatusAsOf ? ` · ${whenOf(r.bizStatusAsOf)} 확인` : ''}` : '영업 상태 확인 안 됨',
+  })),
+  // 우리 회사 입고 품목이 접힌 목록에 묻히지 않게 앞에 둠
+  items: items.toSorted((a, b) => Number(b.collectionOrigin === 'TRANSACTION') - Number(a.collectionOrigin === 'TRANSACTION')).map((i) => ({
+    name: i.rawName ?? '품목명 확인 안 됨', role: ROLE[i.supplyKind ?? ''], specs: specsOf(i.specs),
+    note: i.collectionOrigin === 'TRANSACTION' ? `우리 회사 입고 실적${i.referenceDate ? ` · ${monthOf(i.referenceDate)} 기준` : ''}` : `공개된 판매 정보${i.checkedAt ? ` · ${whenOf(i.checkedAt)} 확인` : ''}`,
+  })),
+  summaries: supplySummaries.map((s) => ({ name: s.itemName, specs: specsOf(s.spec) })),
+})

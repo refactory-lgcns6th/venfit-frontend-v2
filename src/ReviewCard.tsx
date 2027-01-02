@@ -4,6 +4,7 @@ import { Card } from './Card'
 import { whenOf } from './format'
 import { NOT_SELECTED } from './select'
 import { SelectCard } from './SelectCard'
+import { TransferCard } from './TransferCard'
 import { rankedOf, rankingOf, refusedOf, unrankedOf, type Review } from './review'
 
 type Props = {
@@ -105,7 +106,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
     <>
     <Card title="최종 검토" box={box}>
       <div role="status" className="card-body">
-        {selected && <p>{selected}</p>}
+        {selected && !picked && <p>{selected}</p>}
         {busy && <p className="muted">{locked ? '최종 검토판을 불러오고 있어요.' : '순위를 정하고 있어요.'}</p>}
         {error && <p className="err">{error}</p>}
         {why && !review && !busy && <p>{why}</p>}
@@ -148,6 +149,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
       )}
       {locked && error && <div className="card-foot"><button type="button" className="btn btn-sec" onClick={() => { onStay(); box.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button></div>}
     </Card>
+    {picked && <TransferCard lineId={lineId} from={selected ? box : undefined} onStay={onStay} onSignedOut={onSignedOut} />}
     {!locked && review && !picked && ranked.length > 0 && (
       <SelectCard lineId={lineId} review={review} held={held} waiting={waiting} onReview={setReview} onStay={onStay} onSending={onSending} onSelected={onSelected} onSignedOut={onSignedOut} onRefused={(code) => {
         if (!onRefused(code, NOT_SELECTED)) return false

@@ -210,6 +210,9 @@ button.todo-row:hover { background: var(--bg); }
 .card-form { display: flex; flex-wrap: wrap; gap: 10px 8px; padding: 14px 18px 16px; border-top: 1px solid var(--line-soft); }
 .card .card-form .btn { align-self: flex-end; height: 38px; margin: 0; }
 .card .card-form .note { width: 100%; padding: 0; font-size: 13px; color: var(--muted); }
+.card-form fieldset { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
+.card-form legend { margin-bottom: 8px; padding: 0; font-size: 14px; font-weight: 600; }
+.card-form .wide { flex-basis: 100%; }
 .field { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; font-weight: 500; color: var(--muted); }
 .field :is(input, textarea) { width: 100%; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; outline: none; }
@@ -272,6 +275,8 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .chk { appearance: none; display: inline-grid; place-content: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--line-strong); border-radius: 5px; background: var(--canvas); vertical-align: middle; cursor: pointer; transition: background-color 120ms, border-color 120ms; }
 .chk:checked { background: var(--accent); border-color: var(--accent); }
 .chk:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.chk[type="radio"] { border-radius: 50%; }
+.chk[type="radio"]:checked::after { width: 6px; height: 6px; border: 0; border-radius: 50%; background: #fff; transform: none; }
 .chk:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* 판정: 점 + 글자 */

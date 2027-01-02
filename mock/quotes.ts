@@ -53,6 +53,19 @@ const rankOf = (n: number, basis: Record<string, any>, why: string) => {
 }
 
 const transfers = new Map<string, Record<string, any>>() // 요청 키별로 받은 선정
+const sentToErp = new Map<number, Record<string, any>>() // 품목마다 ERP로 보낸 전송 하나
+export const sentOf = (n: number) => [sentToErp.get(n)].filter((t) => !!t).map(({ draftId, status, approvedAt, receipts }) => ({ draftId, status, approvedAt, receipts }))
+// 마지막 업체만 reason에 따라 거절되거나 접수 여부를 모르게 됨
+const sendToErp = (n: number, review: Record<string, any>, at: string, reason: string) => {
+  const [status, last] = reason.includes('거절') ? ['CORRECTION_WAIT', { status: 'REJECTED', rejectReason: 'RFQ_NOT_PUBLISHED' }] : reason.includes('모름') ? ['PARTIAL', { status: 'UNKNOWN' }] : ['DONE']
+  const sent = review.rows.filter((r: any) => r.inclusion === 'INCLUDED')
+  sentToErp.set(n, {
+    draftId: `erp-${n}`, status, approvedBy: 'E2001', approvedAt: at, firstExecutedAt: at, completedAt: status === 'DONE' ? at : null,
+    receipts: sent.map((r: any, i: number) => ({ handoffReceiptId: `hr-${n}-${i}`, rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, quoteId: r.quoteId, lastCheckedAt: at, status: 'RECEIVED', receiptNo: `80179853${i}`, revision: 1, rejectReason: null, matched: true, ...(last && i === sent.length - 1 && { receiptNo: null, revision: null, matched: null, ...last }) })),
+    excluded: review.rows.filter((r: any) => r.inclusion !== 'INCLUDED').map((r: any) => ({ rfqVendorId: r.rfqVendorId, vendorName: r.vendorName, reason: 'NO_VALID_QUOTE' })),
+  })
+  return status
+}
 
 type Reply = { json: (status: number, body: unknown) => unknown; fail: (code: string, message: string) => unknown }
 
@@ -78,6 +91,7 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
       const review = rankOf(n, compare(n, made, names, '2026-12-24'), '')
       review.status = 'CONFIRMED'
       review.selection = { rfqVendorId: 'rv-1', quoteId: 'q-3', reason: '납기와 품질을 함께 봄', selectedBy: 'E2001', selectedAt: '2026-12-26T06:00:00Z' }
+      sendToErp(n, review, '2026-12-26T06:00:00Z', '')
     }
     await wait(500)
     const all = reviews.get(n) ?? []
@@ -148,8 +162,44 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
       const selectedAt = new Date().toISOString()
       review.status = 'CONFIRMED'
       review.selection = { rfqVendorId, quoteId: row.quoteId, reason: selectionReason, selectedBy: 'E2001', selectedAt }
-      transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: selectionReason.includes('거절') ? 'CORRECTION_WAIT' : selectionReason.includes('모름') ? 'PARTIAL' : 'DONE' })
+      transfers.set(key, { draftId: `erp-${n}`, selectedAt, status: sendToErp(n, review, selectedAt, selectionReason) })
       json(202, { data: transfers.get(key) })
+    }
+    return true
+  }
+
+  // U-097, U-098, U-147. 이유에 '모름'을 쓴 선정은 두 번째로 다시 확인할 때 접수된 것으로 나옴
+  const sending = url.pathname.match(/^\/api\/v1\/erp-transfers\/erp-(\d+)(?:\/reconcile|\/receipts\/([^/]+)\/resolve)?$/)
+  if (sending) {
+    await wait(400)
+    const n = Number(sending[1])
+    const t = sentToErp.get(n)
+    const r = t?.receipts.find((x: any) => x.handoffReceiptId === sending[2])
+    const now = new Date().toISOString()
+    const change = (pick: (x: any) => boolean, more: object, rest: object = {}) => {
+      const receipts = t!.receipts.map((x: any) => pick(x) ? { ...x, lastCheckedAt: now, ...more } : x)
+      const done = receipts.every((x: any) => x.matched)
+      sentToErp.set(n, { ...t, receipts, ...rest, ...(done && { status: 'DONE', completedAt: now }) })
+    }
+    if (!t || (sending[2] && !r)) fail('NOT_FOUND', '전송 묶음을 찾을 수 없습니다.')
+    else if (req.method === 'GET') json(200, { data: t })
+    else if (req.headers['x-xsrf-token'] !== 'mock-csrf') fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    else if (!req.headers['idempotency-key']) fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    else if (!sending[2]) {
+      const checks = (t.checks ?? 0) + 1
+      change((x) => x.status === 'UNKNOWN', checks > 1 ? { status: 'RECEIVED', receiptNo: '801798599', revision: 1, matched: true } : {}, { checks })
+      const { status, receipts } = sentToErp.get(n)!
+      json(200, { data: { status, receipts } })
+    } else {
+      const { resolution, receiptNo, contentConfirmed, evidenceNote } = await readJson(req) as Record<string, any>
+      const received = resolution === 'CONFIRMED_RECEIVED'
+      if (r.status !== 'UNKNOWN') fail('ALREADY_COMPLETED', '이미 확정된 접수 건입니다.')
+      else if (!evidenceNote || evidenceNote.trim().length < 10) fail('EVIDENCE_REQUIRED', '수동 해소 근거는 10자 이상 입력해야 합니다.')
+      else if (received ? !receiptNo || !contentConfirmed : receiptNo != null || contentConfirmed != null) fail('VALIDATION_FAILED', '입력값을 확인해 주세요.')
+      else {
+        change((x) => x === r, received ? { status: 'RECEIVED', receiptNo, matched: true } : { status: 'FAILED', rejectReason: 'MANUAL_CONFIRMED_NOT_RECEIVED' }, { status: 'CORRECTION_WAIT' })
+        json(200, { data: { draftId: t.draftId, handoffReceiptId: r.handoffReceiptId, receiptStatus: received ? 'RECEIVED' : 'FAILED', receiptNo, erpRevision: null, matched: received || null, draftStatus: sentToErp.get(n)!.status, erpLookupStatus: 'NOT_FOUND', resolvedBy: 'E2001', resolvedAt: now } })
+      }
     }
     return true
   }

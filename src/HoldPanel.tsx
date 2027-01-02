@@ -6,11 +6,11 @@ import { HoldForm, HoldStatus } from './HoldForm'
 import { Panel } from './Panel'
 import { closedOf, type Closed } from './recommend'
 
-type Props = { me: Me; prNo: string; lineId: string; changes: number; onClose: () => void; onSignedOut: () => void }
+type Props = { me: Pick<Me, 'empNo' | 'displayName'>; prNo: string; lineId: string; itemName?: string /* 대화 밖에서 열 때 */; changes: number; onClose: () => void; onSignedOut: () => void }
 type Work = { closed?: string; requestId: string; records: HoldRecord[]; held?: [line: boolean, whole: boolean] }
 
 // 이 품목과 구매요청 전체의 보류(U-121~U-124). 어느 쪽인지는 기록(U-023)에서 읽음
-export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: Props) {
+export function HoldPanel({ me, prNo, lineId, itemName, changes, onClose, onSignedOut }: Props) {
   const [work, setWork] = useState<Work>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
@@ -109,7 +109,7 @@ export function HoldPanel({ me, prNo, lineId, changes, onClose, onSignedOut }: P
   }
   return (
     <Panel title="보류와 재개" onClose={onClose}>
-      <div className="panel-sum" ref={top} tabIndex={-1}><b>{!work ? prNo : work.closed ? '끝난 업무' : lineHeld || wholeHeld ? '보류 중' : '진행 중'}</b>{work && <span>{prNo}</span>}</div>
+      <div className="panel-sum" ref={top} tabIndex={-1}><b>{!work ? prNo : work.closed ? '끝난 업무' : lineHeld || wholeHeld ? '보류 중' : '진행 중'}</b>{(work || itemName) && <span>{[prNo, itemName].filter(Boolean).join(' · ')}</span>}</div>
       <div role="status" className="panel-state">
         {state === 'loading' && !work && <p className="muted">보류 상태를 확인하고 있어요.</p>}
         {state === 'failed' && <p className="err">{gone?.text ?? (work ? '최신 보류 상태를 확인하지 못했어요.' : '보류 상태를 확인하지 못했어요.')}</p>}

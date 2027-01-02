@@ -14,7 +14,7 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
   const box = useRef<HTMLElement>(null)
   const id = useId()
   useEffect(() => {
-    if (!isBusy()) box.current!.focus({ preventScroll: true }) // 알림에서 저절로 열릴 때 하던 일을 끊지 않음
+    if (!isBusy() && !box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true }) // 알림에서 저절로 열릴 때 하던 일을 끊지 않음
   }, [])
   return createPortal(
     <aside className="panel" ref={box} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>

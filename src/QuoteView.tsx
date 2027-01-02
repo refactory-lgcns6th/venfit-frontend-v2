@@ -39,6 +39,7 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
   const [failed, setFailed] = useState<'all' | 'some'>() // 일부만 읽지 못했으면 읽은 견적은 보여 줌
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
   const spot = useRef<HTMLDivElement>(null)
   const landed = useRef<Aim>(undefined) // 다시 읽을 때는 보던 자리를 옮기지 않음
   const waiting = (q: Quote) => !closed && isReading(q)
@@ -61,6 +62,7 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
         if (!got.some((q) => quoteIds.includes(q.quoteId))) return again ? undefined : setFailed('all')
         setUnsettled((now) => got.some((q) => q.status === 'VERSION_CONFIRM_WAIT') || (missed && now))
         setQuotes((now) => gathered(quoteIds, got, now))
+        if (!missed && document.activeElement === retry.current) toggle.current!.focus({ preventScroll: true }) // 저절로 읽혀 버튼이 사라짐
         setFailed((now) => missed && (now || !again) ? 'some' : undefined)
         if (!(missed && again) && got.some(waiting)) timer = setTimeout(read, REREAD, true)
       })
@@ -88,7 +90,7 @@ export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, re
         {open && failed && <p className="err">{failed === 'some' ? '이 업체의 견적 일부를 불러오지 못했어요.' : quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.'}</p>}
         {open && quotes && <span className="sr">{quotes.some(waiting) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
       </div>
-      {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(undefined); setTries((n) => n + 1) }}>다시 확인</button></p>}
+      {open && failed && <p><button type="button" className="link" ref={retry} onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(undefined); setTries((n) => n + 1) }}>다시 확인</button></p>}
       {open && quotes?.map((q, i) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (

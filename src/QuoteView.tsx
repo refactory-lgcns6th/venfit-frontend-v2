@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
 import { FixForm } from './FixForm'
+import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
-import { fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { comparedOf, fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { dateOf } from './rfq'
 import { SourceForm } from './SourceForm'
 import { useDownload } from './useDownload'
@@ -12,6 +13,8 @@ type Props = {
   empNo: string
   quoteIds: string[]
   others: string[] // 같은 업체가 다른 회신으로 보낸 견적. 여기 견적의 상태가 그 견적에 따라 바뀌어 함께 읽음
+  after: boolean // ERP 전송이 끝난 뒤에 온 회신
+  late: boolean // 기한이 지나서 온 회신이라 견적을 비교에 넣을지 담당자가 정함
   label: string // 어느 회신의 견적인지
   readOnly: boolean
   closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
@@ -24,7 +27,7 @@ type Props = {
 const REREAD = 5000
 
 // 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, others, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
+export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [unsettled, setUnsettled] = useState(false)
@@ -77,7 +80,8 @@ export function QuoteView({ empNo, quoteIds, others, label, readOnly, closed, ch
             {waiting(q) && <p className="muted">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 패널을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
             {(isRead(q) || fixable(q)) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
-            {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && late && <LateForm empNo={empNo} quote={q} after={after} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && <LatestForm empNo={empNo} quote={q} unsettled={unsettled && (!late || comparedOf(q))} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <SourceForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
             {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
           </div>

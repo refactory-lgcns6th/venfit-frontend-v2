@@ -84,7 +84,7 @@ const clock = (n: number) => heldAt.get(n) ?? Date.now()
 type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
 const rfqs = new Map<number, Rfq>()
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : n === 1033 ? [[1, 'QUOTE_REVIEW'], [2, 'REPLIED_NO_QUOTE'], [3, 'REPLY_CHECK_WAIT'], [4, 'NO_REPLY'], [5, 'REPLY_WAIT'], [6, 'QUOTE_REVIEW']] : []), readyAt: 0, ids: [] }
+  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : n === 1033 ? [[1, 'QUOTE_REVIEW'], [2, 'REPLIED_NO_QUOTE'], [3, 'REPLY_CHECK_WAIT'], [4, 'NO_REPLY'], [5, 'REPLY_WAIT'], [6, 'QUOTE_REVIEW'], [7, 'QUOTED']] : []), readyAt: 0, ids: [] }
   rfqs.set(n, rfq)
   if (rfq.ids.length && clock(n) >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -95,7 +95,7 @@ const rfqOf = (n: number) => {
   }
   return rfq
 }
-const nameOf = (id: number) => runOf(1002)!.vendors.find((v) => v.vendorId === id)?.vendorName as string ?? '성진볼트'
+const nameOf = (id: number) => runOf(1002)!.vendors.find((v) => v.vendorId === id)?.vendorName as string ?? (id === 7 ? '우진정공' : '성진볼트')
 const workOf = (n: number) => ({ ...rfqOf(n), n, nameOf, closed: closed.has(n), held: heldAt.has(n) })
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 업체는 접수할 때 나오고 작업은 5초 걸림
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴

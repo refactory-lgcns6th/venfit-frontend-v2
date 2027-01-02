@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alreadyMarked, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, comparedOf, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -127,4 +127,11 @@ test('견적서로 고를 수 있는 PDF만 보이고, 읽지 못한 견적은 �
 
 test('읽지 못했거나 이전 견적이 된 것은 최신으로 정할 수 없음', () => {
   assert.deepEqual(['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE', 'REVIEWING', 'EXTRACT_FAILED', 'SUPERSEDED'].filter((status) => settleable({ status })), ['VERSION_CONFIRM_WAIT', 'VALID', 'INCOMPLETE'])
+})
+
+test('기한 후 견적은 최신이 됐거나 최신을 정해야 할 때만 비교에 들어간 것으로 봄', () => {
+  assert.equal(comparedOf({ status: 'VALID', isLatest: true }), true)
+  assert.equal(comparedOf({ status: 'VERSION_CONFIRM_WAIT', isLatest: false }), true)
+  assert.equal(comparedOf({ status: 'VALID', isLatest: false }), false)
+  assert.equal(comparedOf({ status: 'INCOMPLETE', isLatest: false }), false)
 })

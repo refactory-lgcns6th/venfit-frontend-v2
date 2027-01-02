@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, goneOf, type ApiError, type Gone } from './api'
 import { attributed, LinkForm, linking } from './LinkForm'
 import { Panel } from './Panel'
+import { QuoteView } from './QuoteView'
 import { linkedAt, newestFirst, notesOf, receivedOf, typeOf, type ReceivedMail, type Reply, type Unlinked } from './reply'
 import { useDownload } from './useDownload'
 
@@ -123,7 +124,15 @@ export function ReplyPanel({ empNo, rfqId, rfqVendorId, name, needsReply, unsure
       </div>
       {needsReply && !readOnly && !closed && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={complete}>답변했어요</button>}
       {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
-      {!!replies?.length && <ul className="evs">{replies.map((r) => <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut} />)}</ul>}
+      {!!replies?.length && (
+        <ul className="evs">
+          {replies.map((r) => (
+            <ReplyItem key={r.mailMessageId} empNo={empNo} reply={r} here={rfqVendorId} readOnly={readOnly} onChanged={refresh} onSignedOut={onSignedOut}>
+              {!!r.quoteIds.length && <QuoteView quoteIds={r.quoteIds} label={`${receivedOf(r.receivedAt)} ${typeOf(r)}`} closed={closed} changes={changes} onGone={refresh} onSignedOut={onSignedOut} />}
+            </ReplyItem>
+          ))}
+        </ul>
+      )}
     </Panel>
   )
 }
@@ -144,7 +153,7 @@ function Files({ mailMessageId, attachments, onGone, onSignedOut }: { mailMessag
 }
 
 // 본문은 펼칠 때 불러옴(U-060). 어느 업체의 회신인지 모르는 목록(U-135)에서는 here가 비고 첨부도 본문과 함께 옴
-export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; onChanged: (to?: string[] | string) => void; onSignedOut: () => void }) {
+export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut, children }: { empNo: string; reply: Reply | Unlinked; here: string; readOnly: boolean; onChanged: (to?: string[] | string) => void; onSignedOut: () => void; children?: ReactNode }) {
   const [open, setOpen] = useState(linking.has(reply.mailMessageId)) // 연결하는 중이면 결과를 이어 보게 펼침
   const [mail, setMail] = useState<ReceivedMail>()
   const [failed, setFailed] = useState(false)
@@ -181,6 +190,7 @@ export function ReplyItem({ empNo, reply, here, readOnly, onChanged, onSignedOut
       <div className="ev-top">{type}<span className="ev-side">{when}</span></div>
       {unlinked ? <p className="muted">보낸 사람 {reply.sender || '확인 안 됨'}</p> : notesOf(reply).map((n) => <p className="muted" key={n}>{n}</p>)}
       {!unlinked && <Files mailMessageId={reply.mailMessageId} attachments={reply.attachments} onGone={onChanged} onSignedOut={onSignedOut} />}
+      {children}
       <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${when} ${type} ${label}`} onClick={() => setOpen(!open)}>{label}</button></p>
       <div role="status">
         {open && !mail && !failed && <p className="muted">본문을 불러오고 있어요.</p>}

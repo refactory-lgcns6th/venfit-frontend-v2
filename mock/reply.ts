@@ -6,18 +6,18 @@ import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 
 type Attachment = { name: string; scanStatus: string; allowed: boolean; blockedReason?: string }
-type Mail = { mailMessageId: string; replyType: string | null; processStatus: string; hours: number; isLate?: boolean; attachments?: Attachment[]; subject: string | null; bodyText: string | null }
+type Mail = { mailMessageId: string; replyType: string | null; processStatus: string; hours: number; isLate?: boolean; quoteIds?: string[]; attachments?: Attachment[]; subject: string | null; bodyText: string | null }
 
 const pdf: Attachment = { name: '견적서.pdf', scanStatus: 'CLEAN', allowed: true }
 const MAILS: Record<number, Mail[]> = {
   1: [
-    { mailMessageId: 'quote', replyType: 'QUOTE', processStatus: 'LINKED', hours: 30, attachments: [pdf, { name: '도면.zip', scanStatus: 'BLOCKED', allowed: false, blockedReason: '열 수 없는 형식의 파일이에요.' }], subject: 'RE: [견적요청] 글라스 리프트 핀 100개', bodyText: '안녕하세요.\n견적서를 첨부합니다.\n\n감사합니다.' },
-    { mailMessageId: 'late', replyType: 'SUPPLEMENT', processStatus: 'LINKED', hours: 2, isLate: true, subject: null, bodyText: '납기는 2주입니다.' },
+    { mailMessageId: 'quote', replyType: 'QUOTE', processStatus: 'LINKED', hours: 30, quoteIds: ['q-1'], attachments: [pdf, { name: '도면.zip', scanStatus: 'BLOCKED', allowed: false, blockedReason: '열 수 없는 형식의 파일이에요.' }], subject: 'RE: [견적요청] 글라스 리프트 핀 100개', bodyText: '안녕하세요.\n견적서를 첨부합니다.\n\n감사합니다.' },
+    { mailMessageId: 'late', replyType: 'SUPPLEMENT', processStatus: 'LINKED', hours: 2, isLate: true, quoteIds: ['q-2', 'q-4'], subject: null, bodyText: '납기는 2주입니다.' },
   ],
   2: [{ mailMessageId: 'question', replyType: 'QUESTION', processStatus: 'LINKED', hours: 5, subject: '도면 문의', bodyText: '표면 처리 기준이 있는지 알려 주세요.' }],
   3: [
     { mailMessageId: 'waiting', replyType: null, processStatus: 'LINK_WAIT', hours: 4, subject: '견적 회신', bodyText: ' ' },
-    { mailMessageId: 'scanning', replyType: null, processStatus: 'PROCESSING', hours: 1, attachments: [{ name: '견적.pdf', scanStatus: 'PENDING', allowed: false, blockedReason: '첨부 파일을 검사하고 있어요.' }, { ...pdf, name: '검사 전.pdf' }], subject: '견적서 송부', bodyText: '첨부를 확인해 주세요.' },
+    { mailMessageId: 'scanning', replyType: null, processStatus: 'PROCESSING', hours: 1, quoteIds: ['q-7', 'q-8', 'q-9', 'q-11'], attachments: [{ name: '견적.pdf', scanStatus: 'PENDING', allowed: false, blockedReason: '첨부 파일을 검사하고 있어요.' }, { ...pdf, name: '검사 전.pdf' }], subject: '견적서 송부', bodyText: '첨부를 확인해 주세요.' },
   ],
 }
 const LOOSE: Mail[] = [
@@ -63,7 +63,7 @@ export async function answerReply(req: IncomingMessage, res: ServerResponse, url
       ...LOOSE.flatMap((m) => links.get(m.mailMessageId)?.to.includes(here) ? [{ ...m, replyType: links.get(m.mailMessageId)!.type, processStatus: 'LINKED' }] : []),
     ]
     if (id === 4 && first('list')) return fail('ERP_UNAVAILABLE', '회신을 불러오지 못했습니다.'), true
-    return json(200, { data: mine(n, id).map(({ hours, subject: _s, bodyText: _b, ...m }) => ({ ...m, rfqVendorId: `rv-${n}-${id}`, vendorName: nameOf(id), receivedAt: new Date(Date.now() - hours * 3600_000).toISOString(), isLate: !!m.isLate, afterHandoff: false, quoteIds: [], attachments: m.attachments ?? [] })) }), true
+    return json(200, { data: mine(n, id).map(({ hours, subject: _s, bodyText: _b, ...m }) => ({ ...m, rfqVendorId: `rv-${n}-${id}`, vendorName: nameOf(id), receivedAt: new Date(Date.now() - hours * 3600_000).toISOString(), isLate: !!m.isLate, afterHandoff: false, quoteIds: m.quoteIds ?? [], attachments: m.attachments ?? [] })) }), true
   }
 
   if (path === '/received-messages') {

@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+
+const quote: Quote = {
+  quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
+  rawItemText: '육각볼트 M8', quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', priceTerms: '부가세 별도', paymentTerms: '월말 현금',
+  fieldStatus: {}, sourceLocations: {}, missingFields: [], mismatches: [],
+}
+const row = (more: Partial<Quote>, label: string, today = '2026-12-29') => rowsOf({ ...quote, ...more }, today).find((r) => r.label === label)
+
+test('유효한 견적과 쓸 수 없는 견적을 이유와 함께 구분함', () => {
+  assert.equal(standingOf(quote), '최종 금액과 납기를 확인한 유효한 견적이에요.')
+  assert.equal(standingOf({ ...quote, isLatest: false }), '유효한 견적이지만 최신 견적으로 정해지지 않았어요.')
+  assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: ['finalAmount', 'delivery', 'delivery'] }), '아직 유효한 견적이 아니에요. 확인이 필요한 항목: 최종 금액, 납기')
+  assert.equal(standingOf({ ...quote, status: 'INCOMPLETE', missingFields: null }), '아직 유효한 견적이 아니에요. 수량과 단위가 요청한 것과 같은지 확인해 주세요.')
+  assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'PENDING', sourceSelectionRequired: true }), 'PDF가 여러 개라 어느 것이 견적서인지 정해야 읽을 수 있어요.')
+  assert.equal(standingOf({ ...quote, status: 'REVIEWING', convertStatus: 'BLOCKED' }), '첨부가 막혀 견적을 읽지 않았어요.')
+  assert.equal(standingOf({ ...quote, status: 'SUPERSEDED' }), '이전 견적이에요. 비교와 ERP 전송에 쓰지 않아요.')
+  assert.equal(new Set(['VALID', 'SUPERSEDED', 'VERSION_CONFIRM_WAIT', 'EXTRACT_FAILED', 'REVIEWING', 'INCOMPLETE'].map((status) => standingOf({ ...quote, status }))).size, 6)
+  assert.equal(titleOf({ versionNo: 2, relation: 'REVISED' }), '수정 견적 · 2번째')
+})
+
+test('확인하지 못한 값은 남기고, 견적서에 없어도 되는 값은 뺌', () => {
+  assert.equal(row({}, '최종 금액')?.value, '182,000원')
+  assert.equal(row({ finalAmount: null }, '최종 금액')?.value, '확인 안 됨')
+  assert.equal(row({}, '납기')?.value, '10일 (영업일)')
+  assert.equal(row({ deliveryDate: '2027-01-15', leadTimeDays: null }, '납기')?.value, '2027년 1월 15일')
+  assert.deepEqual(row({ leadTimeDays: null, deliveryRaw: '협의' }, '납기'), { label: '납기', value: '확인 안 됨', notes: ['원문: 협의'] })
+  assert.equal(row({}, '단가'), undefined)
+  assert.equal(row({ fieldStatus: { unitPrice: { status: 'UNVERIFIED' } } }, '단가')?.value, '확인 안 됨')
+  for (const leadTimeBasis of [null, 'UNKNOWN']) assert.equal(row({ leadTimeBasis }, '납기')?.value, '10일 (영업일인지 달력일인지 확인 안 됨)')
+})
+
+test('본문과 PDF가 다르면 고르지 않고 양쪽 값과 위치를 보임', () => {
+  const mismatches = [{ name: 'finalAmount', mailValue: '205000.00', mailLocation: '4번째 줄', pdfValue: '208000.00', pdfLocation: null }]
+  assert.deepEqual(row({ finalAmount: null, mismatches }, '최종 금액'), { label: '최종 금액', value: '본문과 PDF가 달라요', notes: ['메일 본문: 205,000원 (4번째 줄)', 'PDF: 208,000원'] })
+  assert.equal(row({ mismatches: [{ ...mismatches[0]!, name: 'unitPrice' }] }, '단가')?.value, '본문과 PDF가 달라요')
+})
+
+test('묶인 값은 다른 항목에만 이름을 붙이고, 확인된 값은 남김', () => {
+  const unlike = (name: string, mailValue: string, pdfValue: string) => ({ name, mailValue, mailLocation: null, pdfValue, pdfLocation: null })
+  assert.deepEqual(row({ leadTimeBasis: null, mismatches: [unlike('leadTimeBasis', 'BUSINESS_DAYS', 'CALENDAR_DAYS')] }, '납기'), { label: '납기', value: '10일 (영업일인지 달력일인지 확인 안 됨)', notes: ['영업일·달력일: 본문과 PDF가 달라요', '메일 본문: 영업일', 'PDF: 달력일'] })
+  assert.deepEqual(row({ leadTimeDays: null, mismatches: [unlike('deliveryDate', '2027-01-15', '10')] }, '납기'), { label: '납기', value: '본문과 PDF가 달라요', notes: ['납기일: 본문과 PDF가 달라요', '메일 본문: 2027년 1월 15일', 'PDF: 10일'] })
+  assert.deepEqual(row({ mismatches: [unlike('deliveryRaw', '협의', '추후 안내')] }, '납기')?.notes, ['납기 원문: 본문과 PDF가 달라요', '메일 본문: 협의', 'PDF: 추후 안내'])
+  assert.equal(row({ uom: null, mismatches: [unlike('uom', 'EA', 'BOX')] }, '수량')?.value, '100')
+  assert.deepEqual(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes, ['납기 일수: 확인 안 됨'])
+})
+
+test('기한이 지난 견적과 담당자가 확인한 값, 원문 위치를 알림', () => {
+  assert.deepEqual(row({ validUntil: '2026-12-28' }, '유효기한')?.notes, ['기한이 지났어요.'])
+  assert.deepEqual(row({ validUntil: '2026-12-29' }, '유효기한')?.notes, [])
+  assert.deepEqual(row({ fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽' } } }, '최종 금액')?.notes, ['담당자가 확인한 값이에요.', '위치: 본문 3번째 줄, PDF 1쪽'])
+  assert.deepEqual(row({ sourceLocations: { finalAmount: '1쪽' } }, '최종 금액')?.notes, ['위치: 1쪽'])
+})
+
+test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 함께 보임', () => {
+  const marked = (name: string) => ({ mismatches: [{ name, mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }], fieldStatus: { [name]: { status: 'MISMATCH', evidence: '전화로 확인' } } })
+  assert.deepEqual(row({ finalAmount: null, ...marked('finalAmount') }, '최종 금액'), { label: '최종 금액', value: '확인 안 됨', notes: ['담당자가 맞지 않는 값으로 표시했어요. 근거: 전화로 확인'] })
+  assert.deepEqual(row(marked('itemMatch'), '품목'), { label: '품목', value: '육각볼트 M8', notes: ['품목 일치: 담당자가 맞지 않는 값으로 표시했어요. 근거: 전화로 확인'] })
+  assert.equal(row(marked('unitPrice'), '단가')?.value, '확인 안 됨')
+  // 납기일을 확인하면 비운 납기 일수는 더 확인할 것이 아님
+  assert.deepEqual(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { deliveryDate: { status: 'BUYER_CONFIRMED', evidence: '메일' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes, ['납기일: 담당자가 확인한 값이에요. 근거: 메일'])
+  for (const name of ['leadTimeDays', 'leadTimeBasis']) assert.deepEqual(row({ fieldStatus: { [name]: { status: 'BUYER_CONFIRMED' }, deliveryDate: { status: 'UNVERIFIED' } } }, '납기')?.notes.filter((n) => /확인 안 됨/.test(n)), [])
+  // 일수 없이 기준만 확인하면 납기는 아직 정해지지 않음
+  assert.ok(row({ deliveryDate: '2027-01-15', leadTimeDays: null, fieldStatus: { leadTimeBasis: { status: 'BUYER_CONFIRMED' }, leadTimeDays: { status: 'UNVERIFIED' } } }, '납기')?.notes.includes('납기 일수: 확인 안 됨'))
+})
+
+test('읽는 중인 견적만 다시 확인함', () => {
+  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isRead({ status })), [true, false, false])
+  assert.deepEqual(['VALID', 'REVIEWING', 'EXTRACT_FAILED'].map((status) => isReading({ ...quote, status })), [false, true, false])
+  const reading = { ...quote, status: 'REVIEWING', sourceDocId: null } // 본문으로만 온 견적
+  assert.equal(isReading(reading), true)
+  assert.equal(isReading({ ...reading, sourceSelectionRequired: true }), false)
+  assert.equal(isReading({ ...reading, convertStatus: 'BLOCKED' }), false)
+})
+
+test('읽지 못한 견적은 첨부가 있는지에 따라 볼 곳을 알림', () => {
+  const failed = { ...quote, status: 'EXTRACT_FAILED' }
+  assert.match(standingOf({ ...failed, sourceCandidates: [{ rawDocId: 'a', name: '견적서.pdf' }] }), /첨부를 직접/)
+  assert.match(standingOf(failed), /회신 본문을 직접/)
+})

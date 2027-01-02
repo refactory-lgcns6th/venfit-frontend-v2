@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alreadyMarked, comparedOf, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, askableOf, comparedOf, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, pickableOf, rowsOf, settleable, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -134,4 +134,22 @@ test('기한 후 견적은 최신이 됐거나 최신을 정해야 할 때만 �
   assert.equal(comparedOf({ status: 'VERSION_CONFIRM_WAIT', isLatest: false }), true)
   assert.equal(comparedOf({ status: 'VALID', isLatest: false }), false)
   assert.equal(comparedOf({ status: 'INCOMPLETE', isLatest: false }), false)
+})
+
+test('빠졌거나 확인되지 않은 항목만 업체에 다시 묻고, 꼭 필요한 항목을 먼저 골라 둠', () => {
+  const names = (more: Partial<Quote>) => askableOf({ ...quote, unitPrice: '1820.00', moq: '1.000', validUntil: '2027-01-31', vendorQuoteNo: 'Q-1', ...more }).map((a) => a.name + (a.needed ? '!' : ''))
+  assert.deepEqual(names({}), [])
+  assert.deepEqual(names({ validUntil: null }), ['validUntil'])
+  assert.deepEqual(names({ leadTimeDays: null, leadTimeBasis: null, finalAmount: null, missingFields: ['finalAmount', 'delivery'] }), ['finalAmount!', 'deliveryDate!'])
+  assert.deepEqual(names({ leadTimeBasis: 'UNKNOWN', missingFields: ['leadTimeBasis'], fieldStatus: { moq: { status: 'UNVERIFIED' } } }), ['leadTimeBasis!', 'moq'])
+  assert.deepEqual(names({ mismatches: [{ name: 'quotedQty', mailValue: '100', mailLocation: null, pdfValue: '10', pdfLocation: null }] }), ['quotedQty!'])
+})
+
+test('납기일과 납기 일수 가운데 하나를 확인했으면 비워 둔 쪽은 묻지 않음', () => {
+  const unsure = { status: 'UNVERIFIED' }
+  const names = (more: Partial<Quote>) => askableOf({ ...quote, unitPrice: '1820.00', moq: '1.000', validUntil: '2027-01-31', vendorQuoteNo: 'Q-1', ...more }).map((a) => a.name)
+  assert.deepEqual(names({ deliveryDate: '2027-01-08', leadTimeDays: null, leadTimeBasis: null, fieldStatus: { leadTimeDays: unsure, leadTimeBasis: unsure } }), [])
+  assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', fieldStatus: { deliveryDate: unsure } }), [])
+  assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', fieldStatus: { leadTimeDays: unsure } }), ['leadTimeDays']) // 적혀 있지만 확인되지 않음
+  assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 0, leadTimeBasis: 'CALENDAR_DAYS', fieldStatus: { leadTimeDays: unsure } }), ['leadTimeDays']) // 당일 납품
 })

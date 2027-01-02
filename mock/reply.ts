@@ -1,5 +1,5 @@
 // 업체 회신의 가짜 응답. 업체의 상태는 server.ts의 견적요청(made)을 읽음
-// /chat/line-1033에서 봄: 1번 업체는 견적과 늦은 보완, 2번은 답변할 질문, 3번은 확인하지 못한 회신, 4번은 첫 조회가 실패하고 회신이 없음, 5번은 회신을 볼 수 없음, 6번은 견적이 둘이라 최신을 정해야 함, 7번은 기한이 지나서 온 견적을 쓸지 정해야 함
+// /chat/line-1033에서 봄: 1번 업체는 견적과 늦은 보완, 2번은 답변할 질문, 3번은 확인하지 못한 회신, 4번은 첫 조회가 실패하고 회신이 없음, 5번은 회신을 볼 수 없음, 6번은 견적이 둘이라 최신을 정해야 함, 7번은 기한이 지나서 온 견적을 쓸지 정해야 함, 8번은 견적에 빠진 값이 많아 다시 물어야 함
 // 첫 화면에는 연결할 회신이 셋 있음: waiting은 후보 둘, nobody는 후보 없음(PR-2026-1002로 찾음), taken은 그사이 연결됨
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
@@ -30,6 +30,7 @@ const MAILS: Record<number, Mail[]> = {
     { mailMessageId: 'late2', replyType: 'REVISED_QUOTE', processStatus: 'LINKED', hours: 10, isLate: true, quoteIds: ['q-16'], subject: '수정 견적', bodyText: '금액은 추후 안내드립니다.' },
     { mailMessageId: 'after', replyType: 'REVISED_QUOTE', processStatus: 'LINKED', hours: 1, isLate: true, afterHandoff: true, quoteIds: ['q-17'], subject: '최종 견적', bodyText: '마지막으로 조정했습니다.' },
   ],
+  8: [{ mailMessageId: 'lacking', replyType: 'QUOTE', processStatus: 'LINKED', hours: 6, quoteIds: ['q-18'], subject: '견적 회신', bodyText: '납기는 영업일 10일입니다. 금액은 확인하고 있습니다.' }],
 }
 const LOOSE: Mail[] = [
   MAILS[3][0],

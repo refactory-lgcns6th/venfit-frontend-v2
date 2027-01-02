@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bodyOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
+import { askNoteOf, askRefusedOf, bodyOf, rejectedOf, repliedTo, sentAny, underway, valuesOf, written, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -67,4 +67,38 @@ test('접수됐는지 모를 때만 같은 요청으로 다시 확인함', () =>
   for (const code of ['NETWORK', 'UNKNOWN', 23]) assert.equal(rejectedOf({ code, message: '' }).lost, true) // 시간 초과는 code가 숫자임
   assert.deepEqual(rejectedOf({ code: 'VALIDATION_FAILED', message: '기한이 지남' }), { text: '기한이 지남' })
   assert.equal(rejectedOf({ code: 'LINE_CLOSED', message: '' }).lost, undefined)
+})
+
+test('재문의 메일은 가장 나중 것을 보고, 보내기 전인지 앎', () => {
+  const asked = (status: string, ...drafts: string[]) => underway(rfq({ ...vendor(1, status, '2026-12-20T00:00:00Z'), drafts: [...vendor(1, status, '2026-12-20T00:00:00Z').drafts, ...drafts.map((s, i) => ({ draftId: `a${i}`, kind: 'REINQUIRY_MAIL', status: s, sentAt: null }))] }))[0]
+  assert.equal(asked('QUOTED').ask, undefined)
+  assert.equal(asked('QUOTED', 'CLOSED').ask, undefined)
+  assert.deepEqual(asked('QUOTED', 'DONE', 'APPROVAL_WAIT').ask, { draftId: 'a1', open: true, unsent: true })
+  assert.deepEqual(asked('QUOTED', 'WRITING').ask, { draftId: 'a0', open: true, unsent: true })
+  assert.deepEqual(asked('QUOTED', 'EXECUTING').ask, { draftId: 'a0', open: true, unsent: false })
+  assert.deepEqual(asked('QUOTED', 'DONE', 'SUPERSEDED').ask, { draftId: 'a0', open: false, unsent: false })
+  assert.deepEqual(asked('ENDED', 'CLOSED').ask, { draftId: 'a0', open: false, unsent: false })
+  assert.equal(asked('QUOTED', 'APPROVAL_WAIT').draftId, 'd1') // 견적요청 메일은 그대로임
+})
+
+test('재문의 초안을 쓰는 중인지, 다 썼는지, 아직 나오지 않았는지 구분함', () => {
+  const made = { rfqVendorId: 'rv1', before: 'a0' }
+  const now = (draftId: string, unsent = true) => ({ draftId, unsent })
+  const off = { running: false, held: false }
+  assert.match(askNoteOf({ ...off, running: true })!.text, /쓰고 있어요/)
+  const paused = askNoteOf({ running: true, held: true, stuck: { text: '멈춤', paused: true, recheck: true } })!
+  assert.match(paused.text, /재개하면/)
+  assert.equal(paused.again, true)
+  assert.deepEqual(askNoteOf({ running: true, held: false, stuck: { text: '모름', recheck: true } }), { text: '모름', error: true, again: true })
+  assert.deepEqual(askNoteOf({ ...off, stuck: { text: '거절', refused: true } }), { text: '거절', error: true, again: undefined })
+  assert.equal(askNoteOf(off, now('a1')), undefined)
+  assert.match(askNoteOf({ ...off, made }, now('a1'))!.text, /만들었어요/)
+  assert.equal(askNoteOf({ ...off, made }, now('a1', false)), undefined) // 보낸 뒤에는 말하지 않음
+  for (const late of [undefined, now('a0', false)]) assert.equal(askNoteOf({ ...off, made }, late)!.again, true) // 앞서 보낸 메일만 보임
+})
+
+test('재문의를 거절한 까닭을 알리고, 전해졌는지 모르면 다시 확인하게 함', () => {
+  assert.match(askRefusedOf({ code: 'SEND_LIMIT_REACHED', message: '서버 문장' }).text, /횟수를 모두 썼어요/)
+  assert.equal(askRefusedOf({ code: 'VALIDATION_FAILED', message: '서버 문장' }).text, '서버 문장')
+  assert.equal(askRefusedOf({ code: 'NETWORK', message: '' }).lost, true)
 })

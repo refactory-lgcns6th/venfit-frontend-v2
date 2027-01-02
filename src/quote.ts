@@ -140,6 +140,11 @@ export type Fix = { name: string; status?: 'BUYER_CONFIRMED' | 'MISMATCH'; value
 // 첨부 없이 본문으로 온 견적은 읽지 못했어도 담당자가 본문을 보고 채울 수 있음
 export const fixable = (q: Pick<Quote, 'status' | 'convertStatus' | 'sourceDocId' | 'sourceCandidates'>) =>
   isRead(q) ? q.status !== 'SUPERSEDED' : q.status === 'EXTRACT_FAILED' && !q.sourceDocId && !q.sourceCandidates.length && q.convertStatus !== 'BLOCKED'
+const marked = (q: Pick<Quote, 'mismatches'>, { name }: Fix) => q.mismatches.some((m) => m.name === name)
+// 맞지 않다고 표시하려던 항목이 이미 표시됨. 응답을 받지 못했어도 저장된 것
+export const alreadyMarked = (q: Pick<Quote, 'mismatches'>, f: Fix) => f.status === 'MISMATCH' && marked(q, f)
+// 확인한 값만 받음. 이미 다르다고 나온 값을 다시 표시하면 본문과 PDF의 값이 지워지고, 읽지 못한 견적은 맞지 않다고 표시할 값이 없음. 담당자가 이미 고른 답은 바꾸지 않음
+export const onlyConfirm = (q: Pick<Quote, 'status' | 'mismatches'>, f: Fix) => f.status !== 'MISMATCH' && (!isRead(q) || marked(q, f))
 export function lackOf(f: Fix) {
   if (!f.name) return '고칠 항목을 골라 주세요.'
   if (!f.status) return '맞는 값을 확인했는지, 맞지 않는 값인지 골라 주세요.'

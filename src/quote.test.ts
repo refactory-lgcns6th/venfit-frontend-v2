@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixable, isRead, isReading, lackOf, lockedOf, patchOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
+import { alreadyMarked, fixable, isRead, isReading, lackOf, lockedOf, onlyConfirm, patchOf, rowsOf, standingOf, titleOf, type Quote } from './quote.ts'
 
 const quote: Quote = {
   quoteId: 'q', rfqVendorId: 'rv', versionNo: 1, relation: 'ORIGINAL', convertStatus: 'CONVERTED', status: 'VALID', isLatest: true, isFirstValid: false, sourceSelectionRequired: false, sourceCandidates: [],
@@ -105,4 +105,13 @@ test('읽은 견적과 본문으로만 온 읽지 못한 견적의 값을 고칠
 test('바꿀 수 없는 견적이면 이유를 알림', () => {
   assert.equal(lockedOf({ code: 'ALREADY_SELECTED', message: 'x' }, '값을'), '업체를 이미 선정한 품목이라 값을 바꿀 수 없어요.')
   assert.equal(lockedOf({ code: 'VENDOR_NOT_ELIGIBLE', message: '제외된 업체입니다.' }, '값을'), '제외된 업체입니다.')
+})
+
+test('이미 다르다고 나온 값은 확인만 받고, 맞지 않다고 고른 답을 확인으로 바꾸지 않음', () => {
+  const fix = { name: 'unitPrice', value: '', evidence: '전화' }
+  const unlike = { ...quote, mismatches: [{ name: 'unitPrice', mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }] }
+  assert.deepEqual([onlyConfirm(quote, fix), onlyConfirm(unlike, fix), onlyConfirm({ ...quote, status: 'EXTRACT_FAILED' }, fix)], [false, true, true])
+  assert.equal(onlyConfirm(unlike, { ...fix, status: 'MISMATCH' }), false)
+  assert.deepEqual([quote, unlike].map((q) => alreadyMarked(q, { ...fix, status: 'MISMATCH' })), [false, true])
+  assert.equal(alreadyMarked(unlike, { ...fix, status: 'BUYER_CONFIRMED' }), false)
 })

@@ -71,7 +71,7 @@ export function QuoteView({ empNo, quoteIds, label, readOnly, closed, changes, o
             {waiting(q) && <p className="muted">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 패널을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
             {(isRead(q) || fixable(q)) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
-            {!readOnly && !closed && fixable(q) && <FixForm empNo={empNo} quote={q} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
+            {!readOnly && <FixForm empNo={empNo} quote={q} closed={closed} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
           </div>
         )
       })}

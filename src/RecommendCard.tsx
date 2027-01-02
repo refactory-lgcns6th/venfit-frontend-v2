@@ -39,6 +39,7 @@ const nameOf = (v: Target) => v.vendorName ?? '업체명 없음'
 
 // 품목마다 차례로 저장함. 다른 대화에 다녀와도 남은 저장이 끝난 뒤 조회하도록 카드 밖에 둠
 const queues = new Map<string, Promise<void>>()
+const removed = new Set<string>() // 대상에서 뺀 업체의 닫힌 초안. 늦은 조회에 다시 나오지 않게 함
 // 품목마다 마지막으로 본 추천. 새로 평가하는 동안 다른 대화에 다녀와도 앞 추천을 보여 줌
 const seen = new Map<string, Run>()
 
@@ -168,9 +169,13 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, aim, panel, on
   }
 
   // U-046
-  const choose = (v: Target, on: boolean) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
+  const choose = (v: Target, on: boolean, draftId?: string) => save({ vendorId: v.vendorId, on }, `${nameOf(v)}: `, async (signal) => {
     const { selectedVendorIds } = await api<{ selectedVendorIds: number[] }>('POST', `${path}/rfq-target-choices`, { body: { vendorId: v.vendorId, action: on ? 'SELECTED' : 'REMOVED', evalCandidateId: v.evalCandidateId }, signal })
     setSelected(selectedVendorIds)
+    if (draftId) { // 초안도 함께 닫힘
+      removed.add(draftId)
+      reload()
+    }
     if (on && !selectedVendorIds.includes(v.vendorId)) { // 선택 목록에는 초안을 만들기 전인 업체만 옴
       setRefused((r) => [...r, `${nameOf(v)}: 이미 견적요청 초안이 있는 업체예요.`])
       setTries((n) => n + 1) // 그 업체의 상태를 표에 보임
@@ -308,7 +313,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, aim, panel, on
   const asking = dig.task ?? rerun.task // 이 화면에서 요청해 확인하는 중
   const outcome = run === undefined ? undefined : stateOf(run ?? undefined, held)
   const state = (closed && outcome?.wait) || (asking && run && broken(run)) ? undefined : outcome // 끝난 업무에는 더 기다릴 추천이 없고, 다시 요청하면 앞 실패는 알리지 않음
-  const sent = underway(rfq)
+  const sent = underway(rfq).filter((v) => !(v.draftId && removed.has(v.draftId)) && !pending.some((p) => p.vendorId === v.vendorId && p.on === false)) // 빼는 동안에는 메일을 보낼 수 없게 가림
   const notices = closed ? noticesOf(rfq) : []
   const noticeGone = !!panel?.startsWith('notice-') && !notices.some((v) => noticeKey(v.draftId) === panel)
   useEffect(() => { if (noticeGone) onPanel() }, [noticeGone])
@@ -330,6 +335,15 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, aim, panel, on
   const overId = (nego.task?.about ?? mailed ?? nego.stuck?.about)?.rfqVendorId
   useEffect(() => { if (overId && rfq && !reading && !rfqFailed && !sent.some((v) => v.rfqVendorId === overId && v.negotiating)) leaveNego() }, [reading]) // 협상을 다시 시작했을 때 옛 안내가 나오지 않게 함
   const removable = !!run && !readOnly && !closed && !outcome?.wait // 추천할 업체가 없어도 앞서 고른 업체는 뺄 수 있음
+  const remove = (v: Target) => {
+    setDrafted((d) => { // 뺀 업체를 늦게 나오는 초안으로 보지 않음
+      const vendorIds = d?.vendorIds.filter((id) => id !== v.vendorId)
+      return d && vendorIds?.length ? { ...d, vendorIds } : undefined
+    })
+    choose(v, false, sent.find((x) => x.vendorId === v.vendorId)?.draftId)
+    box.current!.focus({ preventScroll: true }) // 메일 카드가 사라짐
+    box.current!.scrollIntoView({ block: 'end' }) // 결과가 이 카드 아래에 나옴
+  }
   const blocked = !!run && needsAck(run)
   const missing = (id: number) => !vendors.some((v) => v.vendorId === id) // 다시 추천한 뒤 표에서 사라진 업체
   const drafting = draft.task?.about ?? (drafted && !drafted.seen ? drafted.vendorIds : []) // 결과를 읽을 때까지 만드는 중으로 봄
@@ -450,7 +464,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, aim, panel, on
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} rfq={rfq} sync={sync} aim={aim} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
+    <RfqCard empNo={empNo} rfq={rfq} sync={sync} aim={aim} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onRemove={removable ? remove : undefined}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {notices.length > 0 && <NoticeCard empNo={empNo} rfqId={rfq!.rfqId} vendors={notices} changes={changes} reading={reading} unread={rfqFailed} panel={panel} onPanel={onPanel} onStay={onStay} onChanged={reload} onSignedOut={onSignedOut} />}

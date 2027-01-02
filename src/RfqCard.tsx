@@ -23,6 +23,7 @@ type Props = {
   onStay: () => void // 누른 뒤 카드가 길어져도 보던 곳이 밀리지 않게 함
   onSearchMore?: () => boolean // 추가 후보를 찾을 수 있을 때만 있음. 찾기 시작했는지 줌
   onSent: () => void // 업체의 상태가 바뀌었을 수 있음
+  onRemove?: (vendor: { vendorId: number; vendorName: string }) => void // 초안을 보내기 전인 업체를 대상에서 뺌
   onAnswered: (rfqVendorId: string) => void // 업체의 질문에 답했다고 표시함
   onSignedOut: () => void
 }
@@ -33,7 +34,7 @@ const DEADLINE = 'deadline'
 const drops = new Map<string, Dropped>() // 목표가 바뀌어 보내지 못한 협상 메일. 곧 카드가 사라지고, 그사이 다른 대화에 다녀와도 까닭을 알게 화면 밖에 둠
 
 // 견적요청한 업체의 상태와 메일. 할 일이 남은 메일은 카드로, 이미 보낸 메일은 전문만 보여 줌
-export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, jobs, onAsk, aim, panel, onPanel, onStay, onSearchMore, onSent, onAnswered, onSignedOut }: Props) {
+export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, jobs, onAsk, aim, panel, onPanel, onStay, onSearchMore, onSent, onRemove, onAnswered, onSignedOut }: Props) {
   const shown = useRef(new Set<string>()) // 보낸 뒤에도 결과를 읽을 수 있게 한번 보인 메일은 화면을 떠날 때까지 둠
   const opener = useRef<HTMLElement>(null) // 패널을 닫으면 돌아갈 버튼
   const box = useRef<HTMLElement>(null)
@@ -46,7 +47,7 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
     ...v.ask && asking.writing !== v.rfqVendorId ? [{ ...v.ask, what: '재문의' as const }] : [], // 쓰는 동안에는 바뀌기 전 내용이라 가림
     ...v.nego && nego.writing !== v.rfqVendorId ? [{ ...v.nego, what: '협상' as const }] : [],
   ] }))
-  const mails = rows.flatMap((v) => v.mails.map((m) => ({ ...m, name: v.name, rfqVendorId: v.rfqVendorId })))
+  const mails = rows.flatMap((v) => v.mails.map((m) => ({ ...m, name: v.name, rfqVendorId: v.rfqVendorId, vendorId: v.vendorId, removable: v.removable && m.what === '견적요청' })))
   for (const m of mails) if (m.open) shown.current.add(m.draftId)
   const open = (key: string, by: HTMLElement) => {
     opener.current = by
@@ -109,9 +110,9 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
           </div>
         </div>
       </Card>
-      {mails.map(({ name, what, draftId, rfqVendorId }) => (shown.current.has(draftId) || keyOf(draftId) === panel) && (
+      {mails.map(({ name, what, draftId, rfqVendorId, vendorId, removable }) => (shown.current.has(draftId) || keyOf(draftId) === panel) && (
         <MailCard key={draftId} empNo={empNo} name={name} what={what} draftId={draftId} changes={changes} readOnly={readOnly} closed={closed} onlyPanel={!shown.current.has(draftId)} opened={keyOf(draftId) === panel}
-          onOpen={(by) => open(keyOf(draftId), by)} onClose={close} onStay={onStay} onSent={onSent} onDropped={(text) => drops.set(rfqVendorId, { draftId, text })} onSignedOut={onSignedOut} />
+          onOpen={(by) => open(keyOf(draftId), by)} onClose={close} onStay={onStay} onSent={onSent} onDropped={(text) => drops.set(rfqVendorId, { draftId, text })} onRemove={removable && onRemove ? () => onRemove({ vendorId, vendorName: name }) : undefined} onSignedOut={onSignedOut} />
       ))}
       {rfq && panel === DEADLINE && <DeadlinePanel key={rfq.rfqId} empNo={empNo} rfq={rfq} sync={sync} open={!readOnly && !closed} onSearchMore={onSearchMore} onChanged={onSent} onLeave={() => onPanel()} onClose={close} onSignedOut={onSignedOut} />}
       {rfq && replying && <ReplyPanel key={replying.rfqVendorId} empNo={empNo} rfqId={rfq.rfqId} {...replying} readOnly={readOnly} closed={!!closed} changes={changes} aim={target}

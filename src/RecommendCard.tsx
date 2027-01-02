@@ -5,6 +5,7 @@ import { CompareCard } from './CompareCard'
 import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
+import { fixing } from './FixForm'
 import { linking } from './LinkForm'
 import { marks } from './ReplyPanel'
 import { rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
@@ -173,7 +174,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     setReading(true) // 다시 읽기 전에 결과를 말하지 않음
     setTries((n) => n + 1)
   }
-  useEffect(() => { for (const { done } of linking.values()) void done.then(reload) }, []) // 다녀오는 사이 끝난 회신 연결을 반영함
+  useEffect(() => { // 다녀오는 사이 끝난 회신 연결과 견적 값을 반영함
+    for (const { done } of linking.values()) void done.then(reload)
+    for (const done of fixing.values()) void done.then(reload)
+  }, [])
   // U-050
   const draft = useTask<number[]>(`${path}/rfqs`, {
     unsure: '초안을 다 만들었는지 확인하지 못했어요.',

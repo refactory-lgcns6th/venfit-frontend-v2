@@ -6,12 +6,13 @@ import { setTimeout as wait } from 'node:timers/promises'
 const quote = (quoteId: string, versionNo: number, more: object): [string, Record<string, any>] => [quoteId, { quoteId, mailMessageId: 'm-6', sourceDocId: 'doc-1', sourceSelectionRequired: false, sourceCandidates: [{ rawDocId: 'doc-1', name: '수정 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-2', name: '재질 성적서.pdf', attachmentIndex: 1 }], blockedAttachments: [], rfqVendorId: 'rv-5', versionNo, prevQuoteId: null, relation: 'REVISED', convertStatus: 'CONVERTED', status: 'VALID', isLatest: false, isFirstValid: false, vendorQuoteNo: 'DS-2612-07', rawItemText: '육각볼트 M8 × 30 SUS304', itemMatch: { matched: true, status: 'MATCHED', requestedItem: '육각볼트 M8', rawItemText: '육각볼트 M8 × 30 SUS304', reason: '품목명과 규격이 요청과 같음' }, quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', unitPrice: '1820.00', deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', deliveryRaw: '발주 후 영업일 10일', moq: '100.000', priceTerms: '부가세 별도', paymentTerms: '월말 마감 익월 말 현금', validUntil: '2027-01-31', fieldStatus: { finalAmount: { status: 'VERIFIED' }, leadTimeDays: { status: 'VERIFIED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽 합계' }, leadTimeDays: '1쪽 납기', deliveryRaw: '1쪽 납기' }, missingFields: [], mismatches: [], ...more }]
 const unread = { status: 'REVIEWING', convertStatus: 'PENDING', vendorQuoteNo: null, rawItemText: null, quotedQty: null, uom: null, finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, priceTerms: null, paymentTerms: null, validUntil: null, fieldStatus: {}, sourceLocations: {}, missingFields: [] }
 const quotes = new Map([
-  // /chat/line-1033의 회신에 든 견적. q-1은 본문과 PDF가 다르고, q-7은 처음 본 뒤 6초가 지나면 다 읽음
+  // /chat/line-1033의 회신에 든 견적. q-1은 본문과 PDF가 다르고, q-7은 처음 본 뒤 6초가 지나면 다 읽고, q-10은 본문으로만 온 견적을 읽지 못함
   quote('q-1', 1, { relation: 'ORIGINAL', status: 'INCOMPLETE', finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, paymentTerms: null, validUntil: '2026-12-20', fieldStatus: { finalAmount: { status: 'MISMATCH' }, deliveryRaw: { status: 'MISMATCH' }, unitPrice: { status: 'UNVERIFIED' } }, missingFields: ['finalAmount', 'delivery'], mismatches: [{ name: 'finalAmount', mailValue: '205000.00', mailLocation: '4번째 줄', pdfValue: '208000.00', pdfLocation: '1쪽 합계' }, { name: 'deliveryRaw', mailValue: '협의', mailLocation: '5번째 줄', pdfValue: '추후 안내', pdfLocation: '1쪽 납기' }] }),
   quote('q-2', 2, { status: 'SUPERSEDED', sourceDocId: 'doc-2', finalAmount: null, fieldStatus: {}, sourceLocations: {}, missingFields: ['finalAmount'] }),
   quote('q-4', 3, { relation: 'SUPPLEMENT', isLatest: true, isFirstValid: true, fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED', evidence: '전화로 확인' } } }),
   quote('q-7', 1, { ...unread, relation: 'ORIGINAL' }),
   quote('q-8', 2, { ...unread, relation: 'ORIGINAL', status: 'EXTRACT_FAILED', convertStatus: 'FAILED', conversionFailure: { code: 'UNREADABLE_PDF', message: '암호가 설정된 PDF라 읽을 수 없습니다. 암호를 푼 파일을 업체에 요청해 주세요.' } }),
+  quote('q-10', 1, { ...unread, relation: 'ORIGINAL', status: 'EXTRACT_FAILED', convertStatus: 'CONVERTED', sourceDocId: null, sourceCandidates: [], itemMatch: null }),
   quote('q-9', 1, { ...unread, relation: 'ORIGINAL', sourceDocId: null, sourceSelectionRequired: true }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
@@ -97,6 +98,37 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     if (!q || (source && !q.sourceDocId)) fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
     else if (source) res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('견적서.pdf')}` }).end('%PDF-1.4\n%%EOF\n')
     else json(200, { data: q })
+    return true
+  }
+
+  // U-127. 값과 근거만 확인하고 형식은 숫자인지만 봄. 근거에 '유실'을 쓰면 저장한 뒤 응답이 끊김
+  const fixing = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/fields$/)?.[1]
+  if (fixing && req.method === 'PATCH') {
+    const { fields } = await readJson(req) as { fields: { name: string; status: string; value?: string | true; evidence?: string }[] }
+    await wait(400)
+    const q = quotes.get(fixing)
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.'), true
+    if (['SUPERSEDED', 'REVIEWING'].includes(q.status) || (q.status === 'EXTRACT_FAILED' && q.sourceDocId)) return fail('VALIDATION_FAILED', '값을 보완하거나 불일치로 표시할 수 없는 견적 상태입니다.'), true
+    const digits = { finalAmount: 2, unitPrice: 2, quotedQty: 3, moq: 3, leadTimeDays: 0 } as Record<string, number>
+    const values = new Map<string, unknown>()
+    for (const f of fields) {
+      if (!f.evidence || (f.status === 'BUYER_CONFIRMED' && !f.value)) return fail('EVIDENCE_REQUIRED', '확정 값과 근거가 모두 필요합니다.'), true
+      const number = Number(String(f.value).replaceAll(',', ''))
+      if (f.status === 'BUYER_CONFIRMED' && f.name in digits && !(number > 0)) return fail('VALIDATION_FAILED', f.name === 'finalAmount' ? '원화 최종 금액 형식이 올바르지 않습니다.' : '수량 형식이 올바르지 않습니다.'), true
+      values.set(f.name, f.status === 'MISMATCH' ? null : f.name === 'leadTimeDays' ? number : f.name in digits ? number.toFixed(digits[f.name]) : f.value)
+    }
+    for (const { name, status, evidence } of fields) {
+      q.fieldStatus = { ...q.fieldStatus, [name]: { status, evidence } }
+      q.mismatches = [...q.mismatches.filter((m: { name: string }) => m.name !== name), ...(status === 'MISMATCH' ? [{ name, mailValue: null, mailLocation: null, pdfValue: null, pdfLocation: null }] : [])]
+      if (name === 'itemMatch') q.itemMatch = { ...q.itemMatch, matched: status !== 'MISMATCH', status: status === 'MISMATCH' ? 'UNMATCHED' : status }
+      else q[name] = values.get(name)
+      if (status === 'BUYER_CONFIRMED' && name === 'deliveryDate') Object.assign(q, { leadTimeDays: null, leadTimeBasis: null, fieldStatus: { ...q.fieldStatus, leadTimeDays: { status: 'UNVERIFIED' }, leadTimeBasis: { status: 'UNVERIFIED' } } })
+      if (status === 'BUYER_CONFIRMED' && ['leadTimeDays', 'leadTimeBasis'].includes(name) && q.leadTimeDays && q.deliveryDate) Object.assign(q, { deliveryDate: null, fieldStatus: { ...q.fieldStatus, deliveryDate: { status: 'UNVERIFIED' } } })
+    }
+    q.missingFields = [!q.itemMatch?.matched && 'itemMatch', !q.quotedQty && 'quotedQty', !q.uom && 'uom', !q.finalAmount && 'finalAmount', !q.deliveryDate && !q.leadTimeDays && 'delivery', !q.deliveryDate && q.leadTimeDays && !q.leadTimeBasis && 'leadTimeBasis'].filter(Boolean)
+    q.status = q.missingFields.length || Number(q.quotedQty) !== 100 || q.uom !== 'EA' ? 'INCOMPLETE' : 'VALID'
+    if (fields.some((f) => f.evidence!.includes('유실'))) return res.destroy(), true
+    json(200, { data: { quoteId: fixing, fieldStatus: q.fieldStatus, missingFields: q.missingFields, status: q.status } })
     return true
   }
 

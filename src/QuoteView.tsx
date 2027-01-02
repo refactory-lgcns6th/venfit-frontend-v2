@@ -1,14 +1,18 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, goneOf, type ApiError } from './api'
-import { isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { FixForm, fixing } from './FixForm'
+import { fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { dateOf } from './rfq'
 import { useDownload } from './useDownload'
 
 type Props = {
+  empNo: string
   quoteIds: string[]
   label: string // 어느 회신의 견적인지
+  readOnly: boolean
   closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
   changes: number // 대화에서 견적이 바뀌었을 수 있을 때마다 늘어남
+  onFixed: () => void // 한 견적을 고치면 다른 견적과 업체의 상태도 바뀔 수 있음
   onGone: (text: string) => void // 회신도 볼 수 없게 됐을 수 있음. 부른 쪽이 목록을 다시 읽어 이 내용을 치움
   onSignedOut: () => void
 }
@@ -16,7 +20,7 @@ type Props = {
 const REREAD = 5000
 
 // 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOut }: Props) {
+export function QuoteView({ empNo, quoteIds, label, readOnly, closed, changes, onFixed, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [failed, setFailed] = useState(false)
@@ -43,7 +47,7 @@ export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOu
         else setFailed(true)
       })
     }
-    read()
+    void Promise.all(quoteIds.map((id) => fixing.get(id))).then(() => { if (!stop.signal.aborted) read() })
     return () => { stop.abort(); clearTimeout(timer) }
   }, [open, tries, changes, closed, ids])
 
@@ -66,7 +70,8 @@ export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOu
             {q.conversionFailure && <p>{q.conversionFailure.message}</p>}
             {waiting(q) && <p className="muted">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 패널을 닫아도 계속 읽어요.</p>}
             {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
-            {isRead(q) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
+            {(isRead(q) || fixable(q)) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
+            {!readOnly && !closed && fixable(q) && <FixForm empNo={empNo} quote={q} onChanged={onFixed} onGone={onGone} onSignedOut={onSignedOut} />}
           </div>
         )
       })}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, noticeNoteOf, noticeRefusedOf, noticeSeen, noticesOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
+import { askNoteOf, askRefusedOf, bodyOf, droppedOf, jobOf, noticeNoteOf, noticeRefusedOf, noticeSeen, noticeWriting, noticesOf, rejectedOf, repliedTo, seenIn, sentAny, underway, valuesOf, written, type Dropped, type Rfq } from './rfq.ts'
 
 const vendor = (vendorId: number, status: string, sentAt: string | null = null) => ({ rfqVendorId: `rv${vendorId}`, vendorId, vendorName: `업체${vendorId}`, status, drafts: status === 'SELECTED' ? [] : [{ draftId: `d${vendorId}`, kind: 'RFQ_MAIL', status: sentAt ? 'DONE' : 'APPROVAL_WAIT', sentAt }] })
 const rfq = (...vendors: Rfq['vendors']): Rfq => ({ rfqId: 'r', replyDeadline: '2027-01-04T14:59:59Z', conditions: { deliveryPlace: '아산 1공장', paymentTerms: null }, vendors })
@@ -159,12 +159,14 @@ test('통지 메일 초안이 나온 것을 본 뒤에만 만들었다고 알리
   const row = (id: string, over = {}) => ({ rfqVendorId: id, name: id, draftId: `t-${id}`, pickable: false, open: true, unsent: true, text: '', ...over })
   const made = { ids: ['a', 'b'] }
   const late = [row('a'), row('b', { pickable: true, unsent: false })]
-  assert.equal(noticeSeen(made, late), made)
-  assert.equal(noticeSeen(made, [row('a')]), made)
+  assert.deepEqual(noticeSeen(made, late), { ...made, seen: true })
+  assert.deepEqual(noticeSeen(made, [row('a')]), { ...made, seen: true })
+  assert.deepEqual([noticeWriting(made), noticeWriting(noticeSeen(made, late)), noticeWriting()], [['a', 'b'], [], []]) // 한 곳이 늦어도 읽은 뒤에는 다른 업체의 메일을 가리지 않음
   assert.deepEqual([noticeNoteOf(made, late, false)!.text, noticeNoteOf(made, late, true)!.text], ['만든 통지 메일 초안이 아직 나오지 않았어요.', '통지 메일 초안을 만들었는데 불러오지 못했어요.'])
   assert.equal(noticeNoteOf(made, late, false)!.again, true)
   const out = noticeSeen(made, [row('a'), row('b')])
   assert.equal(out.out, true)
+  assert.equal(noticeSeen(out, late).out, true)
   assert.match(noticeNoteOf(out, [row('a'), row('b'), row('c')], false)!.text, /^2곳의 .*승인하기 전에는/)
   assert.match(noticeNoteOf(out, [row('a', { unsent: false }), row('b')], false)!.text, /^1곳의/)
   assert.equal(noticeNoteOf(out, [row('a', { unsent: false }), row('b', { unsent: false, pickable: true })], false), undefined)

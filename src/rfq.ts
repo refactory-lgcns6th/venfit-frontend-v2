@@ -126,8 +126,9 @@ const NOTICE_REFUSED: Record<string, string> = {
   ALREADY_SENT: '고른 업체 중에 통지 메일의 발송 결과를 확인하고 있는 곳이 있어 초안을 만들지 않았어요.',
 }
 export const noticeRefusedOf = (e: Refused) => refusal(NOTICE_REFUSED, e)
-export type Noticed = { ids: string[]; out?: true } // 초안을 만든 업체. 그 초안이 나온 것을 봤으면 out
-export const noticeSeen = (made: Noticed, now: ReturnType<typeof noticesOf>): Noticed => made.ids.every((id) => now.some((v) => v.rfqVendorId === id && !v.pickable)) ? { ...made, out: true } : made
+export type Noticed = { ids: string[]; seen?: true; out?: true } // 초안을 만든 업체. 그 뒤의 상태를 읽어 봤으면 seen, 그 초안이 모두 나온 것을 봤으면 out
+export const noticeSeen = (made: Noticed, now: ReturnType<typeof noticesOf>): Noticed => ({ ...made, seen: true, ...(made.out || made.ids.every((id) => now.some((v) => v.rfqVendorId === id && !v.pickable))) && { out: true } })
+export const noticeWriting = (made?: Noticed) => made && !made.seen ? made.ids : [] // 처음 읽을 때까지만 쓰는 중으로 봄. 한 곳이 늦게 나와도 다른 업체의 메일을 가리지 않게 함
 // 초안을 만든 뒤의 안내. 보냈거나 거절한 업체는 세지 않음
 export function noticeNoteOf({ ids, out }: Noticed, now: ReturnType<typeof noticesOf>, unread: boolean): Note | undefined {
   if (!out) return { text: unread ? '통지 메일 초안을 만들었는데 불러오지 못했어요.' : '만든 통지 메일 초안이 아직 나오지 않았어요.', again: true }

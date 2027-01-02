@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Card } from './Card'
 import { MailCard } from './MailCard'
-import { noticeNoteOf, noticeRefusedOf, noticeSeen, type noticesOf, type Noticed } from './rfq'
+import { noticeNoteOf, noticeRefusedOf, noticeSeen, noticeWriting, type noticesOf, type Noticed } from './rfq'
 import { keepUnsent, unsentOf } from './unsent'
 import { useTask } from './useTask'
 
@@ -49,9 +49,9 @@ export function NoticeCard({ empNo, rfqId, vendors, changes, reading, unread, pa
     },
     onSignedOut,
   })
-  useEffect(() => { if (!reading && !unread) setMade((m) => m && noticeSeen(m, vendors)) }, [reading])
+  useEffect(() => { if (!reading) setMade((m) => m && (unread ? { ...m, seen: true } : noticeSeen(m, vendors))) }, [reading])
 
-  const writing = task?.about ?? (made && reading && !made.out ? made.ids : []) // 결과를 읽을 때까지 쓰는 중으로 봄
+  const writing = task?.about ?? noticeWriting(made)
   const free = vendors.filter((v) => v.pickable && !writing.includes(v.rfqVendorId))
   const chosen = task ? [] : free.filter((v) => picked.includes(v.rfqVendorId)).map((v) => v.rfqVendorId)
   const mails = vendors.flatMap((v) => v.draftId && !writing.includes(v.rfqVendorId) ? [{ ...v, draftId: v.draftId }] : []) // 쓰는 동안에는 바뀌기 전 내용이라 가림

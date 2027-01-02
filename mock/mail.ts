@@ -2,6 +2,7 @@
 // 메일 제목에 '실패', '지연', '유실', 'ERP 대기', '종결', '충돌', '목표 변경'을 쓰면 그 상황을 흉내 냄
 // 재문의(U-074)에서 최소 주문을 물으면 초안을 끝까지 쓰지 못하고, 결제 조건을 물으면 횟수를 다 쓴 것으로 보고, 견적번호를 물으면 처음 접수할 때 응답이 없음
 // 결과를 직접 정할 때(U-148) 근거에 '장애', '나감', '남음', '유실'을 쓰면 ERP 조회 실패, 나간 것이 확인됨, 보내기 전인 메일이 남음, 저장한 뒤 응답이 없음을 흉내 냄
+// 협상 메일은 단가를 낮춰 달라는 메일로 봄. 제목에 '금액 제외'를 쓰면 아님. 법률 검토(U-079)는 위험으로 나오고 제목에 '문제 없음', '주의', '근거 부족'을 쓰면 그 결과가, '검토 멈춤'이면 처음에는 끝까지 검토하지 못함
 // 둘째 업체는 받는 사람을 buyer2@example.com으로 고쳐야 보낼 수 있고, 셋째 업체의 초안은 대체 모델이 씀
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -15,6 +16,7 @@ type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subj
 
 const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를, 협상은 -n과 차례를 붙임
 const checked = new Set<string>()
+const legals = new Map<string, { key: string; taskRunId: string; readyAt: number; n: number; rating?: string; acked?: true; stopped: boolean }>() // 초안의 판마다 하나. 등급이 없으면 끝까지 검토하지 못함
 const resolved = new Map<string, unknown>() // 직접 정한 요청 키 → 결과
 const approved = new Map<string, string>() // 승인의 요청 키 → 발송
 
@@ -36,6 +38,14 @@ const mailOf = (work: Work, vendorId: number) => {
 }
 const stateOf = (work: Work, mail: Mail) => !mail.ask ? work.made.get(mail.vendorId)! : work.closed && mail.ask !== 'REPLY_WAIT' ? 'ENDED' : mail.ask
 const move = (work: Work, mail: Mail, state: string) => void (mail.ask ? mail.ask = state : work.made.set(mail.vendorId, state))
+const legalStatus = (work: Work, version: string) => { const r = legals.get(version); return !r ? undefined : !r.rating || work.now < r.readyAt ? 'LEGAL_REVIEW' : ['RISK', 'UNDETERMINED'].includes(r.rating) && !r.acked ? 'ACK_WAIT' : undefined }
+// 진행 중인 법률 검토. U-116이 읽음
+export const legalJobs = () => [...legals.values()]
+const legalOf = (rating: string) => ({
+  reviewRating: rating, requiresRiskAck: ['RISK', 'UNDETERMINED'].includes(rating), reasonText: { RISK: '정당한 사유를 밝히지 않고 단가를 낮춰 달라고 하면 부당한 단가 인하로 볼 수 있습니다.', CAUTION: '인하를 요청하는 사유를 함께 적는 편이 안전합니다.', OK: '찾은 근거에서 어긋나는 내용이 없습니다.' }[rating] ?? '비교할 거래 조건이 부족합니다.',
+  facts: [{ name: 'finalAmount', value: '182000.00' }, { name: 'targetAmount', value: '170000.00' }], revisionSuggestion: rating === 'RISK' ? '수량이나 결제 조건을 바꾸는 대신 금액을 조정할 수 있는지 물어보는 내용으로 고쳐 보세요.' : undefined, missingInfo: rating === 'UNDETERMINED' ? ['이전 거래 단가'] : [],
+  legalRefs: rating === 'UNDETERMINED' ? [] : [{ legalChunkId: 'law-1', articleNo: '제1조', docTitle: '시험용 거래 지침', docVersion: 'v1', effectiveDate: '2026-01-01', sourceUrl: 'https://example.com/law', excerpt: '시험용 조문입니다.' }],
+})
 const statusOf = (state: string, mail: Mail) => state === 'WRITING' || state === 'SUPERSEDED' ? state : state === 'ENDED' || state === 'CLOSED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
 const checkOf = ({ vendorId, to }: Mail) => vendorId === 2 && to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
 
@@ -143,7 +153,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { status: last.status, result: null, lastCheckedAt: new Date().toISOString() } }), true
   }
 
-  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-[an]\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge)?$/)
+  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-[an]\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge|\/legal-review(?:\/acknowledge)?)?$/)
   if (!draft) return false
   await wait(300)
   const [, draftId, n, id, action] = draft
@@ -153,9 +163,11 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if (!mail) return fail('NOT_FOUND', '메일 초안을 찾을 수 없습니다.'), true
   const state = stateOf(work, mail)
   const hash = () => `${draftId}-h${mail.versionNo}`
+  const version = `${draftId}-v${mail.versionNo}`
+  const [review, legal, cut] = [legals.get(version), legalStatus(work, version), mail.kind === 'NEGOTIATION_MAIL' && !mail.subject.includes('금액 제외')]
   if (req.method === 'GET') return json(200, { data: {
-    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: mail.kind ?? (mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL'), rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: mail.body ? hash() : null, to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
-    holdReason: reasonOf(work.n), needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
+    draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: mail.kind ?? (mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL'), rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: mail.body ? hash() : null, to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail) === 'APPROVAL_WAIT' ? legal ?? 'APPROVAL_WAIT' : statusOf(state, mail),
+    holdReason: reasonOf(work.n), needsReapproval: false, changesFromLastApproved: null, priceCutRequested: cut, legalReview: review?.rating && legal !== 'LEGAL_REVIEW' ? legalOf(review.rating) : null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
     approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ?? []).map((r) => ({ approvalId: r.approvalId, decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${r.versionNo}` }))],
   } }), true
   const body = await readJson(req) as { to?: string[]; subject?: string; body?: string; payloadHash?: string; approvedPayloadHash?: string }
@@ -176,6 +188,17 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { approvalId, decision: 'REJECTED' } }), true
   }
   if ((body.payloadHash ?? body.approvedPayloadHash) !== hash()) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.'), true
+  if (action === '/legal-review') {
+    if (!cut) return fail('NO_PRICE_CUT_REQUEST', '단가 인하 요청이 없는 메일입니다.'), true
+    const first = mail.subject.includes('검토 멈춤') && !review
+    if (review?.key !== key) legals.set(version, { key, n: work.n, taskRunId: randomUUID(), readyAt: work.now + 3000, stopped: first, rating: first ? undefined : mail.subject.includes('문제 없음') ? 'OK' : mail.subject.includes('주의') ? 'CAUTION' : mail.subject.includes('근거 부족') ? 'UNDETERMINED' : 'RISK' })
+    return json(202, { data: { taskRunId: legals.get(version)!.taskRunId } }), true
+  }
+  if (action === '/legal-review/acknowledge') {
+    if (!review || legal === 'LEGAL_REVIEW') return fail('LEGAL_REVIEW_REQUIRED', '아직 법률 검토 결과가 없습니다.'), true
+    review.acked = true
+    return json(200, { data: { legalAckBy: 'E1001', legalAckAt: new Date().toISOString() } }), true
+  }
   if (action !== '/approve') {
     mail.acked ??= new Date().toISOString()
     return json(200, { data: { fallbackAckAt: mail.acked } }), true
@@ -183,6 +206,8 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if (work.closed) return fail('LINE_CLOSED', '끝난 업무입니다.'), true
   if (mail.subject.includes('목표 변경')) return mail.ask = 'SUPERSEDED', fail('TARGET_NOT_APPROVED', '승인된 최신 협상 목표가 아닙니다.'), true
   if (work.held) return fail('BUYER_HOLD', '보류 중입니다.'), true
+  if (cut && !review) return fail('LEGAL_REVIEW_REQUIRED', '단가 인하 요청이 있어 법률 근거 검토가 필요합니다.'), true
+  if (legal) return fail('LEGAL_ACK_REQUIRED', '검토 결과의 사유를 먼저 확인해 주세요.'), true
   if (vendorId === 3 && !mail.acked) return fail('FALLBACK_ACK_REQUIRED', '대체 모델이 쓴 메일입니다. 먼저 확인해 주세요.'), true
   if (checkOf(mail) !== 'MATCHED') return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.'), true
   if (mail.subject.includes('ERP 대기')) return fail('ERP_NOT_READY', 'ERP에서 아직 승인되지 않았습니다.'), true

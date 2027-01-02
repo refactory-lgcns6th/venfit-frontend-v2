@@ -13,6 +13,8 @@ type Props = {
   lineId: string
   frozen: boolean // 새로 계산할 수 없는 업무
   held: boolean // 보류 중
+  reason: string // 최종 검토를 먼저 진행하는 이유
+  onReason: (text: string) => void
   panel?: string
   onPanel: (key?: string) => void
   onStay: () => void
@@ -23,7 +25,7 @@ type Props = {
 const FROZEN: Record<string, string> = { ALREADY_SELECTED: '업체를 이미 선정해', LINE_CLOSED: '끝난 업무라' }
 
 // U-072. 견적과 가정 발주일이 그대로면 서버가 새로 만들지 않고 앞서 만든 비교표를 돌려줌
-export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
+export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
   const [found, setFound] = useState<Comparison | null>() // null이면 만든 비교표가 없음
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [error, setError] = useState<string>()
@@ -33,7 +35,6 @@ export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGo
   const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
   const [said, setSaid] = useState<string>() // 비교표를 다시 계산한 까닭
-  const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 비교표가 바뀌어도 남음
   const [sending, setSending] = useState(false) // 업체를 선정하는 중
   const [selected, setSelected] = useState<string>() // 방금 선정한 결과
   const file = useDownload(onSignedOut) // 다른 업체의 패널로 바꿔도 앞서 누른 결과를 알림
@@ -79,7 +80,7 @@ export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGo
       (data) => {
         if (signal.aborted) return
         setFound(data)
-        setTyped(undefined)
+        setTyped((t) => t === asked.date ? undefined : t) // 계산하는 동안 새로 고른 날짜는 남김
         setGone(undefined)
         setState('done')
       },
@@ -103,11 +104,11 @@ export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGo
     return () => stop.abort()
   }, [path, asked]) // locked가 바뀐 것만으로 다시 읽지 않음
 
+  // 새 견적을 읽는 동안에도 앞 견적을 남김. 지우면 패널의 누른 버튼이 사라져 초점을 잃음
   useEffect(() => {
     if (!found) return
     const stop = new AbortController()
     const { signal } = stop
-    setQuotes(undefined)
     void Promise.all([...new Set(found.rows.flatMap((r) => r.quoteId ?? []))].map((id) =>
       api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal }).catch((e: ApiError) => {
         if (!signal.aborted && e.code === 'AUTH_REQUIRED') onSignedOut()
@@ -205,7 +206,7 @@ export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGo
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
     {found && (
-      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code, why) => {
+      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onRefused={(code, why) => {
         if (FROZEN[code]) {
           hold()
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음

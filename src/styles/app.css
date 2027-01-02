@@ -217,10 +217,10 @@ button.todo-row:hover { background: var(--bg); }
 .card-form .wide { flex-basis: 100%; }
 .field { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; font-weight: 500; color: var(--muted); }
-.field :is(input, textarea) { width: 100%; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; outline: none; }
-.field input { height: 38px; }
+.field :is(input, textarea, select) { width: 100%; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-size: 14px; outline: none; }
+.field :is(input, select) { height: 38px; }
 .field textarea { padding-block: 8px; resize: vertical; }
-.field :is(input, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+.field :is(input, textarea, select):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
 
 /* 카드 안에서 펼쳐 보는 것 */
 .card-more { padding: 12px 18px; border-top: 1px solid var(--line-soft); font-size: 14px; }
@@ -380,12 +380,24 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .hello .ai-mark { margin-bottom: 14px; }
 .msg-ai.working .ai-mark { background-image: var(--m-working); }
 .msg-ai.error .ai-mark { background-image: var(--m-error); }
-.card dialog { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--ink); box-shadow: var(--shadow-float); }
-.card dialog::backdrop { background: rgba(20, 22, 31, 0.4); }
-.card dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.card dialog p { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
-.card dialog .btn { margin: 0 8px 0 0; }
-.card dialog .field { margin-bottom: 16px; }
+:is(.card, .panel) dialog { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--ink); box-shadow: var(--shadow-float); }
+:is(.card, .panel) dialog::backdrop { background: rgba(20, 22, 31, 0.4); }
+:is(.card, .panel) dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
+:is(.card, .panel) dialog p { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
+:is(.card, .panel) dialog .btn { margin: 0 8px 0 0; }
+:is(.card, .panel) dialog .field { margin-bottom: 16px; }
+
+/* 회신 연결 */
+.panel-sec:focus { outline: none; }
+.find-rfq { display: flex; align-items: flex-end; gap: 8px; }
+.link-form { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.link-form fieldset { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.link-form legend { margin-bottom: 10px; padding: 0; font-size: 14px; }
+.link-form .field { flex: none; width: 100%; }
+.choice .link { margin-left: 28px; }
+.choice label, label.choice { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; cursor: pointer; }
+.choice .chk { flex: none; margin-top: 2px; }
+.choice .muted { display: block; }
 
 /* 일하는 중: 마스코트 둘레와 입력창 테두리에 빛이 돎 */
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }

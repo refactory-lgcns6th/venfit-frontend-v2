@@ -62,7 +62,7 @@ export function RfqCard({ empNo, rfqId, vendors, changes, readOnly, closed, pane
         <MailCard key={draftId} empNo={empNo} name={name} draftId={draftId} changes={changes} readOnly={readOnly} closed={closed} onlyPanel={!shown.current.has(draftId)} opened={keyOf(draftId) === panel}
           onOpen={(by) => open(keyOf(draftId), by)} onClose={close} onStay={onStay} onSent={onSent} onSignedOut={onSignedOut} />
       ))}
-      {rfqId && replying && <ReplyPanel key={replying.rfqVendorId} rfqId={rfqId} {...replying} readOnly={readOnly || !!closed} changes={changes} onAnswered={() => onAnswered(replying.rfqVendorId)} onGone={onSent} onClose={close} onSignedOut={onSignedOut} />}
+      {rfqId && replying && <ReplyPanel key={replying.rfqVendorId} empNo={empNo} rfqId={rfqId} {...replying} readOnly={readOnly} closed={!!closed} changes={changes} onAnswered={() => onAnswered(replying.rfqVendorId)} onChanged={onSent} onClose={close} onSignedOut={onSignedOut} />}
     </>
   )
 }

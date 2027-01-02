@@ -11,7 +11,7 @@ import { BuyerHome, RequesterHome } from './FirstScreen'
 import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
-import { EDITABLE, FINAL, statusNow, type Result } from './submit'
+import { EDITABLE, FINAL, statusNow, type Outcome } from './submit'
 import { UsagePanel } from './UsagePanel'
 import { dropSending, dropSendingSoon, holdSending, keepUnsent, unsentOf } from './unsent'
 
@@ -28,18 +28,22 @@ type Line = { id: string; from: 'user' | 'venfit'; text: string; note?: string; 
 type Choice = ItemChoice & { purchaseRequestId?: string }
 type Failure = { text: string; calm?: boolean; action?: { label: string; run: () => void } }
 
+const shownDrafts = new Map<string, Map<string, number>>() // 대화마다 본 초안과 버전. 대화 조회(U-004)에 없어, 다른 대화에 다녀와도 카드가 남게 화면 밖에 둠
+
 type Props = {
   me: Me
   channel: Channel
   conversationId?: string // 없으면 새 대화
   summary?: ConversationSummary | null // 없으면 찾는 중, null이면 찾지 못함
   onCreated: (conversationId: string) => void
+  outcomes: Record<string, Outcome>
+  onOutcome: (purchaseRequestId: string, now: Outcome) => void
   alerted: number // 늘어나면 보던 대화는 그대로 두고 카드만 다시 읽음
   onTurnEnd: () => void
   onSignedOut: () => void
 }
 
-export function Chat({ me, channel, conversationId, summary, alerted, onCreated, onTurnEnd, onSignedOut }: Props) {
+export function Chat({ me, channel, conversationId, summary, outcomes, alerted, onOutcome, onCreated, onTurnEnd, onSignedOut }: Props) {
   const [lines, setLines] = useState<Line[]>([])
   const [phase, setPhase] = useState<'loading' | 'idle' | 'working' | 'failed' | 'closed'>(conversationId ? 'loading' : 'idle')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -49,7 +53,7 @@ export function Chat({ me, channel, conversationId, summary, alerted, onCreated,
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
-  const versions = useRef(new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
+  const versions = useRef(shownDrafts.get(conversationId ?? '') ?? new Map<string, number>()) // 구매요청 초안마다 마지막으로 본 버전
   const awaited = useRef(new Map<string, (d: Draft) => boolean>()) // 버전만으로는 최신인지 모를 때 초안이 갖춰야 할 것
   const lastDraft = useRef<string>(undefined)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -57,8 +61,6 @@ export function Chat({ me, channel, conversationId, summary, alerted, onCreated,
   const [veiled, setVeiled] = useState<Record<string, boolean>>({}) // 볼 수 없어 가린 초안. 읽힐 때까지 드러내지 않음
   const [packs, setPacks] = useState<Record<string, Partial<Pack> | undefined>>({}) // 적던 포장당 수량. 손댄 칸만 담음
   const [edits, setEdits] = useState<Record<string, DraftEdit | undefined>>({}) // 초안이 갱신돼 카드가 새 답변으로 옮겨 가도 적던 값이 남게 여기 둠
-  const [seen, setSeen] = useState<Record<string, { status: string; versionNo: number } | undefined>>({}) // 등록하거나 취소하면서 확인한 구매요청 상태와 그때의 초안 버전
-  const [results, setResults] = useState<Record<string, Result | undefined>>({}) // 등록하거나 취소한 결과. 다시 불러와 카드가 새로 그려져도 남게 여기 둠
   const [answers, setAnswers] = useState<Record<string, Answered | undefined>>({}) // 동의 질문에 답한 결과. 물은 턴마다 둠
   const [saving, setSaving] = useState(false)
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
@@ -186,6 +188,7 @@ export function Chat({ me, channel, conversationId, summary, alerted, onCreated,
         } else if (type === 'draft.updated') {
           const { purchaseRequestId, versionNo } = data as Draft
           versions.current.set(purchaseRequestId, versionNo)
+          shownDrafts.set(id.current, versions.current)
           lastDraft.current = purchaseRequestId
           changed.add(purchaseRequestId)
           setUnread((all) => ({ ...all, [purchaseRequestId]: undefined }))
@@ -284,18 +287,18 @@ export function Chat({ me, channel, conversationId, summary, alerted, onCreated,
   const draftCard = (d: string) => (
     <DraftCard
       key={d} draft={upToDate(drafts[d], versions.current.get(d)!)} failed={unread[d]} hidden={!!veiled[d]} locked={locked}
-      result={results[d]} onResult={(r) => setResults((all) => ({ ...all, [d]: r }))}
+      result={outcomes[d]?.result} onResult={(result) => onOutcome(d, { result })}
       edit={edits[d]} onEdit={(e) => setEdits((all) => ({ ...all, [d]: e }))}
       packOf={(line) => packShown(line, packs[packKey(line)], lastChoice.get(line.purchaseRequestLineId)?.items)}
       onPack={(line, p) => setPacks((all) => ({ ...all, [packKey(line)]: p && { ...all[packKey(line)], ...p } }))}
       onReload={(until) => showDraft(d, until)} onSaved={(lineId, s) => saved(d, lineId, s)} onSaving={setSaving}
-      onStatus={(now) => { setSeen((all) => ({ ...all, [d]: now })); onTurnEnd() }} onSignedOut={onSignedOut}
+      onStatus={(seen) => { onOutcome(d, { seen }); onTurnEnd() }} onSignedOut={onSignedOut}
     />
   )
   const choiceCard = (c: Choice, i: number) => {
     const line = draftLines[c.purchaseRequestLineId]
     const d = line?.purchaseRequestId ?? c.purchaseRequestId ?? ''
-    const status = statusNow(drafts[d], seen[d])
+    const status = statusNow(drafts[d], outcomes[d]?.seen)
     return (
       <ItemChoiceCard
         key={i} choice={c} purchaseRequestId={d || undefined} line={line} stale={lastChoice.get(c.purchaseRequestLineId) !== c}

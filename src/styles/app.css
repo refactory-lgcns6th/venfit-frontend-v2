@@ -198,6 +198,7 @@ button.todo-row:hover { background: var(--bg); }
 .card .muted { color: var(--muted); }
 .card .err { color: var(--risk); }
 .card-note { padding: 10px 18px 14px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line-soft); }
+.card.decide { border-color: var(--line-strong); box-shadow: 0 10px 28px -18px rgba(28, 31, 69, 0.45); }
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-soft); background: var(--accent-tint); }
 .card .card-foot .btn { margin: 0; }
 .card-foot [role="status"] { flex: 1 1 220px; }
@@ -312,11 +313,6 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .picks button > span { font-size: 13px; color: var(--muted); }
 .lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .lines b { font-weight: 600; }
-.card dialog { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--ink); box-shadow: var(--shadow-float); }
-.card dialog::backdrop { background: rgba(20, 22, 31, 0.4); }
-.card dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.card dialog p { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
-.card dialog .btn { margin: 0 8px 0 0; }
 
 /* 상세 패널 */
 .panel { display: flex; flex-direction: column; width: 384px; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); animation: slide 320ms var(--ease) backwards; }
@@ -369,6 +365,12 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .hello .ai-mark { margin-bottom: 14px; }
 .msg-ai.working .ai-mark { background-image: var(--m-working); }
 .msg-ai.error .ai-mark { background-image: var(--m-error); }
+.card dialog { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); color: var(--ink); box-shadow: var(--shadow-float); }
+.card dialog::backdrop { background: rgba(20, 22, 31, 0.4); }
+.card dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.card dialog p { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
+.card dialog .btn { margin: 0 8px 0 0; }
+.card dialog .field { margin-bottom: 16px; }
 
 /* 일하는 중: 마스코트 둘레와 입력창 테두리에 빛이 돎 */
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }

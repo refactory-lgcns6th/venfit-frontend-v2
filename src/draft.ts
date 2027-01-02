@@ -1,6 +1,6 @@
 import type { Conversation } from './api.ts'
 import type { ScopeConsent } from './consent.ts'
-import { amount, specsOf } from './format.ts'
+import { amount, dayOf, specsOf } from './format.ts'
 
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
@@ -44,7 +44,7 @@ export function resultOf(line: Pick<DraftLine, 'lineStatus' | 'erpQty' | 'erpUom
   if (line.lineStatus === 'ITEM_UNREGISTERED') return 'ERP에 없는 품목이라 구매요청을 아직 등록할 수 없어요. 사내 품목 등록을 마친 뒤 다시 찾아 주세요.'
   if (packable(line)) return `요청한 단위(${line.requestedUom})를 ERP 주문 단위로 바꿀 근거가 없어 등록을 보류했어요. 초안에 포장당 수량을 적어 주세요.`
   if (line.lineStatus === 'QTY_HOLD') return HOLD[line.holdReason ?? ''] ?? '요청한 수량을 ERP 단위로 바꿀 근거가 없어 등록을 보류했어요. 주문할 수량과 단위를 말씀해 주세요.'
-  return line.erpQty ? `ERP 등록 수량 ${Number(line.erpQty).toLocaleString('ko-KR')} ${line.erpUom ?? ''}`.trim() : ''
+  return line.erpQty ? `ERP 등록 수량 ${amount(line.erpQty, line.erpUom)}` : ''
 }
 
 // 고른 대로 저장돼 있는지. itemCode가 없으면 미등록. 고른 뒤 내용이 바뀌어 다시 확인해야 하는 품목코드는 저장된 것으로 보지 않음
@@ -65,7 +65,7 @@ export function rowsOf(line: Omit<DraftLine, 'purchaseRequestId'>) {
     ['품목코드', line.erpItemCode ?? '', ['erpItemCode']],
     ['규격', specsOf(line.specs) || (needSpecs ? '' : '없음'), ['specs']],
     ['수량', asked && erp && erp !== asked ? `요청 ${asked} → ERP 등록 ${erp}${basisOf(line.conversionEvidence)}` : asked, ['requestedQty', 'requestedUom']],
-    ['희망 입고일', line.requestedDeliveryDate ? new Date(line.requestedDeliveryDate).toLocaleDateString('ko-KR', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }) : '', ['requestedDeliveryDate']],
+    ['희망 입고일', line.requestedDeliveryDate ? dayOf(line.requestedDeliveryDate) : '', ['requestedDeliveryDate']],
   ]
   return rows.map(([label, value, fields]) => ({ label, value, check: !value || fields.some((f) => (f !== 'specs' && !line[f]) || unsettled(line).includes(f)) }))
 }

@@ -88,7 +88,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     if (body.subject?.includes('충돌') && !mail.clashed) Object.assign(mail, { clashed: true, versionNo: mail.versionNo + 1, body: `${mail.body}\n(다른 창에서 고침)` })
     if (req.headers['if-match'] !== hash()) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.'), true
     if (body.to?.[0].endsWith('@example.net')) return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.'), true // example.net은 사내 주소로 봄
-    Object.assign(mail, body, { versionNo: mail.versionNo + 1 })
+    Object.assign(mail, body, { versionNo: mail.versionNo + 1, acked: undefined }) // 새 판은 다시 확인해야 함
     return json(200, { data: { draftId, versionNo: mail.versionNo, payloadHash: hash() } }), true
   }
   if (action === '/reject') {

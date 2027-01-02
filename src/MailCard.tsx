@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError, goneOf, type Gone } from './api'
 import { Card } from './Card'
-import { checkedOf, editOf, failedWith, isBehind, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, sentOf, type Edit, type Mail, type Result, type Send } from './mail'
+import { checkedOf, editOf, failedWith, isBehind, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Edit, type Mail, type Result, type Send } from './mail'
 import { Panel } from './Panel'
 import { keyFor, unsure } from './select'
 import { keepUnsent, unsentOf } from './unsent'
@@ -147,11 +147,11 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
   }
 
   // U-053
-  const save = (m: Mail, { to, subject, body }: Edit) => run('저장하고 있어요.', async () => {
+  const save = (m: Mail, sent: Edit) => run('저장하고 있어요.', async () => {
+    const { to, subject, body } = sent
     const saved = await api<{ versionNo: number; payloadHash: string }>('PATCH', path, { body: { ...(to && { to: [to] }), subject, body }, ifMatch: m.payloadHash! })
     keepUnsent(empNo, path, '')
-    const same = !to || to === m.to[0]
-    return { text: '저장했어요.', saved: true, mail: { ...m, ...saved, ...(!same && { to: [to], recipientCheck: null }), subject, body } }
+    return { text: '저장했어요.', saved: true, mail: withSaved(m, sent, saved) }
   }, ({ code, message }) => code === 'RECIPIENT_NOT_ALLOWED' ? '이 주소로는 보낼 수 없어요. 주소를 확인해 주세요. 사내 주소는 넣을 수 없어요.' : code === 'VERSION_MISMATCH' ? '다른 곳에서 먼저 바뀐 메일이라 저장하지 않았어요.' : code === 'ALREADY_SENT' || code === 'LINE_CLOSED' ? '그사이 보냈거나 끝난 메일이라 저장하지 않았어요. 지금 표시된 상태를 확인해 주세요.' : message)
 
   // U-126
@@ -159,8 +159,6 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
     const { fallbackAckAt } = await api<{ fallbackAckAt: string }>('POST', `/draft-versions/${encodeURIComponent(m.draftVersionId)}/fallback-review/acknowledge`, { body: { payloadHash: m.payloadHash } })
     return { text: '내용을 확인했다고 저장했어요.', mail: { ...m, fallbackAckAt } }
   }, ({ code, message }) => code === 'VERSION_MISMATCH' ? '그사이 메일이 바뀌었어요. 지금 내용을 다시 확인해 주세요.' : message)
-
-  const decided = (m: Mail, status: string, approvalId: string, decision: string): Mail => ({ ...m, status, approvals: [...m.approvals, { approvalId, decision, approvedPayloadHash: m.payloadHash! }] })
 
   // U-054
   const approve = (m: Mail) => run('메일을 보내고 있어요.', async () => {
@@ -170,7 +168,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
       const { approvalId, status } = await api<{ approvalId: string; status: string }>('POST', `${path}/approve`, { body: { versionNo: m.versionNo, approvedPayloadHash: m.payloadHash }, idempotencyKey: keyFor(keys, about) })
       const sent = sentOf(status)
       again = !!sent.error
-      return { ...sent, mail: decided(m, sent.status, approvalId, 'APPROVED') }
+      return { ...sent, mail: withDecision(m, sent.status, approvalId, 'APPROVED') }
     } catch (e) {
       again = renewable(e as ApiError)
       if (isEnded(e as ApiError)) ended.add(draftId)
@@ -191,7 +189,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
     let settled = true
     try {
       const { approvalId, decision } = await api<{ approvalId: string; decision: string }>('POST', `${target}/${kind}`, { body })
-      return kind === 'reject' ? { text: '메일을 거절했어요.', mail: decided(m, 'WRITING', approvalId, decision) } : { text: '승인을 철회했어요.', mail: decided(m, 'APPROVAL_WAIT', approvalId, decision) }
+      return kind === 'reject' ? { text: '메일을 거절했어요.', mail: withDecision(m, 'WRITING', approvalId, decision) } : { text: '승인을 철회했어요.', mail: withDecision(m, 'APPROVAL_WAIT', approvalId, decision) }
     } catch (e) {
       settled = (e as ApiError).code === 'ALREADY_SENT'
       if (settled && kind === 'revoke') return { text: '이미 나갔을 수 있어서 바로 철회하지 못했어요.', error: true, revoking: true }
@@ -239,7 +237,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
   const field = (name: 'to' | 'subject' | 'body') => ({ id: id + name, value: editing![name], readOnly: !!doing, onChange: (e: { target: { value: string } }) => change({ ...editing!, [name]: e.target.value }) })
   // 한글을 조합하는 중이거나 길게 누른 Enter로 저장되지 않게 함
   const noEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.repeat || e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() }
-  const word = said && !(mail && state === 'done' && outdated(mail, said)) ? said : undefined
+  const word = said && !(mail && state === 'done' && (outdated(mail, said) || said.revoking && noticeOf(mail).unsent)) ? said : undefined
   const told = (
     <div className="card-note" ref={live} role="status">
       {word && <p className={word.error ? 'err' : undefined}>{word.text}</p>}

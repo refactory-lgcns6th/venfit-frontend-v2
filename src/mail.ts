@@ -43,6 +43,12 @@ export const isBehind = (m: Mail, known: Mail) => {
     || m.status === 'EXECUTING' && known.status !== 'EXECUTING' && m.approvals.every((a) => has(known.approvals, a))) // 결과가 나온 발송이 아직 발송 중으로 옴
 }
 
+// 응답을 반영한 메일. 다시 읽을 때까지 보여 줌. 앞 판의 확인과 승인 기록은 새 판에 쓰지 않음
+export const withSaved = (m: Mail, { to, subject, body }: Edit, { versionNo, payloadHash }: Pick<Mail, 'versionNo' | 'payloadHash'>): Mail =>
+  ({ ...m, versionNo, payloadHash, ...(to && to !== m.to[0] && { to: [to], recipientCheck: null }), subject, body, status: 'APPROVAL_WAIT', needsReapproval: false, fallbackAckAt: null })
+export const withDecision = (m: Mail, status: string, approvalId: string, decision: string): Mail =>
+  ({ ...m, status, needsReapproval: false, approvals: [...m.approvals, { approvalId, decision, approvedPayloadHash: m.payloadHash! }] })
+
 export const STATUS: Record<string, string> = {
   WRITING: '작성 중', CONDITION_WAIT: '조건 확인 대기', LEGAL_REVIEW: '법률 검토 중', ACK_WAIT: '사유 확인 대기', APPROVAL_WAIT: '승인 대기', HOLD: '보류', EXECUTING: '발송 중', DONE: '발송 완료', CLOSED: '종료', SUPERSEDED: '새 초안으로 바뀜',
 }
@@ -57,7 +63,9 @@ export const notSent = (status: string) => ['FAILED', 'REJECTED', 'NOT_PROCESSED
 
 // 발송 결과를 알리는 말. 메일의 상태가 status와 달라지면 옛 말임
 export type Result = { text: string; error?: true; status: 'DONE' | 'EXECUTING' | 'APPROVAL_WAIT' }
-export const outdated = (m: Mail, { status }: Partial<Result>) => !!status && status !== (m.status === 'EXECUTING' ? 'EXECUTING' : noticeOf(m).unsent ? 'APPROVAL_WAIT' : 'DONE')
+// 끝난 업무에서 나가지 않은 메일은 CLOSED가 되므로, 나가지 않았다는 말은 DONE일 때만 옛 말로 봄
+export const outdated = (m: Mail, { status }: Partial<Result>) => !!status && (
+  (status === 'EXECUTING') !== (m.status === 'EXECUTING') || (status === 'DONE' ? noticeOf(m).unsent : m.status === 'DONE'))
 
 // U-054의 status. 보내지 못한 것이 확실할 때만 다시 승인하게 함
 export const sentOf = (status: string): Result =>

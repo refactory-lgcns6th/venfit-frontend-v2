@@ -60,6 +60,8 @@ test('기한이 지난 견적과 담당자가 확인한 값, 원문 위치를 �
   assert.deepEqual(row({ validUntil: '2026-12-29' }, '유효기한')?.notes, [])
   assert.deepEqual(row({ fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽' } } }, '최종 금액')?.notes, ['담당자가 확인한 값이에요.', '위치: 본문 3번째 줄, PDF 1쪽'])
   assert.deepEqual(row({ sourceLocations: { finalAmount: '1쪽' } }, '최종 금액')?.notes, ['위치: 1쪽'])
+  assert.deepEqual(row({ sourceLocations: { finalAmount: 'pdf:L8' } }, '최종 금액')?.notes, ['위치: 변환본 8번째 줄'])
+  assert.deepEqual(row({ sourceLocations: { finalAmount: { mail: 'mail:L3', pdf: 'pdf:L8' } } }, '최종 금액')?.notes, ['위치: 본문 3번째 줄, 변환본 8번째 줄'])
 })
 
 test('담당자가 확인하거나 맞지 않다고 표시한 값은 근거와 함께 보임', () => {

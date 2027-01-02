@@ -7,6 +7,7 @@ import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
 import { linking } from './LinkForm'
 import { NoticeCard, noticeKey } from './NoticeCard'
+import type { Aim } from './notifications'
 import { marks } from './ReplyPanel'
 import { askRefusedOf, jobOf, negoRefusedOf, noticesOf, rejectedOf, repliedTo, seenIn, underway, written, type Ask, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
@@ -23,6 +24,7 @@ type Props = {
   lineId: string
   changes: number // 추천이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
+  aim?: Aim // 알림이 가리키는 견적
   panel?: string // 지금 열린 상세 패널. 한 번에 하나만 엶
   onPanel: (key?: string) => void
   onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
@@ -41,7 +43,7 @@ const queues = new Map<string, Promise<void>>()
 const seen = new Map<string, Run>()
 
 // U-040
-export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel, onStay, onLine, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, aim, panel, onPanel, onStay, onLine, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
@@ -448,7 +450,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} rfq={rfq} sync={sync} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
+    <RfqCard empNo={empNo} rfq={rfq} sync={sync} aim={aim} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {notices.length > 0 && <NoticeCard empNo={empNo} rfqId={rfq!.rfqId} vendors={notices} changes={changes} reading={reading} unread={rfqFailed} panel={panel} onPanel={onPanel} onStay={onStay} onChanged={reload} onSignedOut={onSignedOut} />}

@@ -18,7 +18,9 @@ export type Notification = { notificationId: string; kind: string; message: stri
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 
 // 대화 대신 여는 것. 구매요청 상세(U-021)나 ERP 전송 결과(U-097)
-export type AlertDetail = { requestId: string; lineIds: string[] } | { draftId: string; prNo: string }
+export type AlertDetail = { requestId: string; lineIds: string[] } | { draftId: string; prNo: string; here?: boolean /* 그 품목의 대화도 함께 엶 */ }
+// 대화와 함께 여는 견적(U-070). 회신 패널은 업체마다 있어 업체도 알아야 함. 알림을 누를 때마다 새로 만듦
+export type Aim = { quoteId: string; rfqVendorId: string }
 
 // 여러 품목의 신규 구매요청은 대화를 찾지 않고 상세를 엶(U-031)
 export function manyOf({ kind, purchaseRequestId, targetRef }: Notification): AlertDetail | undefined {
@@ -48,12 +50,12 @@ export function ownOf<T>(items: T[], reads: PromiseSettledResult<Pick<Conversati
   return own.length === 1 ? own[0] : undefined
 }
 
-// 열 대화나, 열지 못한 이유. 대화가 여러 개여도 전송(draftId)은 하나로 정해져 있어 그 결과를 엶
-export function resultOf(prNo: string, lineId: string | undefined, { items, partial }: { items: { conversationId: string }[]; partial: boolean }, reads: Parameters<typeof ownOf>[1] = [], draftId?: string): { open: string } | { detail: AlertDetail } | { note: string } {
+// 열 대화나, 열지 못한 이유. 전송(draftId)은 하나로 정해져 있어 대화를 고르지 못해도 그 결과를 엶
+export function resultOf(prNo: string, lineId: string | undefined, { items, partial }: { items: { conversationId: string }[]; partial: boolean }, reads: Parameters<typeof ownOf>[1] = [], draftId?: string): { open: string; detail?: AlertDetail } | { detail: AlertDetail } | { note: string } {
   if (partial) return { note: `${prNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.` } // 하나만 왔어도 다른 대화가 더 있을 수 있음
   const found = items.length > 1 ? lineId && ownOf(items, reads, lineId) : items[0]
   if (!found && items.length && draftId) return { detail: { draftId, prNo } }
-  return found ? { open: found.conversationId } : { note: items.length ? `${prNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${prNo} 대화를 찾지 못했어요.` }
+  return found ? { open: found.conversationId, ...(draftId && { detail: { draftId, prNo, here: true } }) } : { note: items.length ? `${prNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${prNo} 대화를 찾지 못했어요.` }
 }
 
 // 최근 순으로 둠. 읽음 처리보다 늦게 온 옛 응답이 다시 안 읽음으로 되돌리지 않게 함

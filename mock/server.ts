@@ -35,13 +35,13 @@ for (const [i, itemName] of (process.env.MOCK_LIST === 'empty' ? [] : ['글라�
 }
 // 알림. 40초마다 하나씩 새로 옴. MOCK_ALERTS=empty면 없음, partial이면 일부 실패, error면 조회 실패
 type Alert = { notificationId: string; kind: string; message: string; targetRef: { purchaseRequestLineIds: string[]; draftId?: string } | null; purchaseRequestId?: string; createdAt: string; readAt: string | null }
-const kinds: [string, string, ...number[]][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 세라믹 히터의 납품 장소를 물었습니다.', 2], ['NEW_PR', '품목이 2개인 구매요청이 등록됐습니다.', 3, 4], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.'], ['HUMAN_REVIEW', 'ERP 전송 결과를 확인해 주세요.', 2, 12]]
+const kinds: [string, string, ...number[]][] = [['REPLY_STATUS', '글라스 리프트 핀 견적이 2곳 중 1곳에서 왔습니다.', 0], ['BUYER_REPLY_NEEDED', '대성기공이 세라믹 히터의 납품 장소를 물었습니다.', 2], ['NEW_PR', '품목이 2개인 구매요청이 등록됐습니다.', 3, 4], ['UNROUTED_EVENT', '어느 견적요청의 회신인지 알 수 없는 메일이 왔습니다.'], ['HUMAN_REVIEW', 'ERP 전송 결과를 확인해 주세요.', 2, 12], ['REPLY_STATUS', '육각볼트 M8의 새 견적을 확인했습니다.', 1033]]
 const alerts: Alert[] = []
 const streams = new Set<ServerResponse>()
 const alertMode = process.env.MOCK_ALERTS
 const notify = (at: number) => {
   const [kind, message, ...lines] = kinds[alerts.length % kinds.length]
-  const alert: Alert = { notificationId: randomUUID(), kind, message, targetRef: lines.length ? { purchaseRequestLineIds: lines.map((i) => `line-${i}`), ...(kind === 'HUMAN_REVIEW' && { draftId: `erp-${lines[0]}` }) } : null, ...(lines.length && { purchaseRequestId: `pr-${lines[0]}` }), createdAt: new Date(at).toISOString(), readAt: null }
+  const alert: Alert = { notificationId: randomUUID(), kind, message, targetRef: lines.length ? { purchaseRequestLineIds: lines.map((i) => `line-${i}`), ...(kind === 'HUMAN_REVIEW' && { draftId: `erp-${lines[0]}` }), ...(lines[0] === 1033 && { quoteId: 'q-12' }) } : null, ...(lines.length && { purchaseRequestId: `pr-${lines[0]}` }), createdAt: new Date(at).toISOString(), readAt: null }
   alerts.unshift(alert)
   for (const s of streams) s.write(`event: ${kind}\nid: ${alert.notificationId}\ndata: ${JSON.stringify(alert)}\n\n`)
 }
@@ -364,6 +364,7 @@ createServer(async (req, res) => {
   const pr = url.pathname.match(/^\/api\/v1\/purchase-requests\/pr-(\d+)$/)
   if (pr && req.method === 'GET') {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (pr[1] === '1033' && (chats.has('line-1033') || openLine('line-1033'))) return json(200, { data: { purchaseRequestId: 'pr-1033', erpPrNo: 'PR-2026-1033', asOf: new Date().toISOString(), lines: [{ purchaseRequestLineId: 'line-1033', lineNo: 1, erpItemCode: 'line-1033', itemName: '육각볼트 M8', onHold: false }] } }) // 견적을 가리키는 알림
     const at = Number(pr[1]) % 1000 // 번호로 찾은 ID는 pr-1002, 할 일 목록의 ID는 pr-2임
     const found = [...summaries.values()][at]
     if (!found) return fail('NOT_FOUND', '구매요청을 찾을 수 없습니다.')

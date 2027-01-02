@@ -70,6 +70,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   useEffect(() => { if (detail) setPanel('alert') }, [detail])
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const holder = useRef<HTMLButtonElement>(null)
+  const number = useRef<HTMLButtonElement>(null)
   const recorder = useRef<HTMLButtonElement>(null)
   const id = useRef(conversationId) // 새 대화는 첫 문장을 보낼 때 생김
   const running = useRef<AbortController>(undefined)
@@ -402,7 +403,8 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     <main className="main">
       <header className="top" tabIndex={-1}>
         {fresh ? today() : <h1>{title}</h1>}
-        {info && prOf(info) && <span className="mono">{prOf(info)}</span>}
+        {lineId && prNo ? <button type="button" className="link mono" aria-pressed={panel === 'request'} aria-label={`${prNo} 구매요청 상세`} ref={number} onClick={() => setPanel(panel === 'request' ? undefined : 'request')}>{prNo}</button>
+          : info && prOf(info) && <span className="mono">{prOf(info)}</span>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'usage'} ref={meter} onClick={() => setPanel(panel === 'usage' ? undefined : 'usage')}>AI 사용량</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'hold'} ref={holder} onClick={() => { hideShown(); setPanel(panel === 'hold' ? undefined : 'hold') }}>보류·재개</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'audit'} ref={recorder} onClick={() => setPanel(panel === 'audit' ? undefined : 'audit')}>업무 기록</button>}
@@ -415,6 +417,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
           : !info?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
       {detail && panel === 'alert' && <AlertPanel key={detail.nth} detail={detail} onClose={() => { setPanel(undefined); document.querySelector<HTMLElement>('.alert-btn')?.focus() }} onSignedOut={onSignedOut} />}
+      {lineId && prNo && panel === 'request' && <AlertPanel detail={{ requestNo: prNo, lineIds: [] }} changes={reads + alerted + held} onClose={() => { setPanel(undefined); number.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}

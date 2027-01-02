@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { apiPart, ApiError, goneOf, type Gone } from './api'
+import { apiPart, ApiError, goneOf, requestIdOf, type Gone } from './api'
 import { amount, momentOf, specsOf } from './format'
 import { targetsOf, type AlertDetail } from './notifications'
 import { Panel } from './Panel'
@@ -12,23 +12,25 @@ type Line = Closed & { purchaseRequestLineId: string; lineNo: number; itemName: 
 type Request = { erpPrNo: string; asOf: string; lines: Line[] }
 type Read = { request?: Request; transfer?: Transfer; partial: boolean }
 
-// 알림이나 첫 화면의 할 일에서 바로 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보기만 하고 처리는 품목의 대화에서 함
-export function AlertPanel({ detail, onClose, onSignedOut }: { detail: AlertDetail; onClose: () => void; onSignedOut: () => void }) {
+// 알림, 첫 화면의 할 일, 대화의 PR 번호에서 여는 구매요청 상세(U-021)나 ERP 전송 결과(U-097). 보기만 하고 처리는 품목의 대화에서 함
+export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: AlertDetail | { requestNo: string; lineIds: string[] }; changes?: number /* 바뀌면 다시 읽음 */; onClose: () => void; onSignedOut: () => void }) {
   const [read, setRead] = useState<Read>()
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
   const top = useRef<HTMLDivElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
   const sent = 'draftId' in detail
   const what = sent ? 'ERP 전송 결과' : '구매요청 상세'
 
   useEffect(() => {
     const stop = new AbortController()
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])
+    if (retry.current && document.activeElement === retry.current) top.current!.focus({ preventScroll: true }) // 다시 읽는 동안 버튼이 사라짐
     setState('loading')
     const load = async (): Promise<Read> => {
       if (sent) return { transfer: (await apiPart<Transfer>(`/erp-transfers/${encodeURIComponent(detail.draftId)}`, { signal })).data, partial: false }
-      const { data: request, partial } = await apiPart<Request>(`/purchase-requests/${encodeURIComponent(detail.requestId)}`, { signal })
+      const { data: request, partial } = await apiPart<Request>(`/purchase-requests/${encodeURIComponent('requestNo' in detail ? await requestIdOf(detail.requestNo, signal) : detail.requestId)}`, { signal })
       if (request.lines.some((l) => !l.purchaseRequestLineId)) throw new ApiError('NOT_FOUND', '') // 담당에서 빠졌어도 본인 요청이면 요청자용 응답이 옴
       return { request, partial }
     }
@@ -49,7 +51,7 @@ export function AlertPanel({ detail, onClose, onSignedOut }: { detail: AlertDeta
       },
     )
     return () => stop.abort()
-  }, [tries])
+  }, [tries, changes])
 
   const { request, transfer, partial } = read ?? {}
   const { targets, missing } = targetsOf(request?.lines ?? [], sent || !request ? [] : detail.lineIds)
@@ -64,7 +66,7 @@ export function AlertPanel({ detail, onClose, onSignedOut }: { detail: AlertDeta
         {missing > 0 && state !== 'failed' && <p>알림에 온 품목 {missing}개는 확인하지 못했어요.</p>}
         {transfer && <p>{stateOf(transfer)}</p>}
       </div>
-      {again && <button type="button" className="btn btn-sec" onClick={() => { top.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
+      {again && <button type="button" className="btn btn-sec" ref={retry} onClick={() => setTries((n) => n + 1)}>다시 확인</button>}
       {request?.lines.map((l) => (
         <section className="panel-part" key={l.purchaseRequestLineId} aria-label={`${l.lineNo}번 ${l.itemName}`}>
           <h3 className="panel-sec">{l.lineNo}번 품목{targets.has(l.purchaseRequestLineId) && ' · 알림에 온 품목'}</h3>

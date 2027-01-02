@@ -75,6 +75,11 @@ export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, 
     setTarget(aim)
     onPanel(replyKey(aim.rfqVendorId))
   }, [aim, rfq, sync])
+  useEffect(() => { // 표를 읽은 뒤에 온 회신이나 보는 사이 읽은 견적을 표에도 반영함
+    if (!replying) return
+    onSent()
+    return onSent
+  }, [replying?.rfqVendorId])
   const waiting = extendable(rfq)
   if (!vendors.length) return null
   return (

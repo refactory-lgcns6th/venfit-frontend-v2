@@ -76,6 +76,10 @@ export function standingOf(q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSe
   return `아직 유효한 견적이 아니에요.${missing.length ? ` 확인이 필요한 항목: ${missing.join(', ')}` : ' 수량과 단위가 요청한 것과 같은지 확인해 주세요.'}`
 }
 
+// 읽은 견적만 최신순으로 보여 줌. 다시 읽다 실패한 견적은 보던 내용을 둠
+export const gathered = (ids: string[], read: Quote[], now: Quote[] = []) =>
+  ids.flatMap((id) => read.find((q) => q.quoteId === id) ?? now.find((q) => q.quoteId === id) ?? []).sort((a, b) => b.versionNo - a.versionNo)
+
 export const isRead = ({ status }: Pick<Quote, 'status'>) => !['REVIEWING', 'EXTRACT_FAILED'].includes(status)
 // 읽는 중이라 곧 바뀔 견적. 본문으로만 온 견적도 읽음. PDF 고르기를 기다리거나 첨부가 막힌 견적은 아님
 export const isReading = (q: Pick<Quote, 'status' | 'convertStatus' | 'sourceSelectionRequired'>) => q.status === 'REVIEWING' && !q.sourceSelectionRequired && q.convertStatus !== 'BLOCKED'

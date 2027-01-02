@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean }
 type Send = { executionId: string; requestKey: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
-type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: number; acked?: string; sends: Send[]; clashed?: boolean }
+type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: { approvalId: string; versionNo: number }[]; acked?: string; sends: Send[]; clashed?: boolean }
 
 const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체
 const checked = new Set<string>()
@@ -30,7 +30,7 @@ const mailOf = (work: Work, vendorId: number) => {
   mails.set(draftId, mail)
   return mail
 }
-const statusOf = (state: string, mail: Mail) => state === 'ENDED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
+const statusOf = (state: string, mail: Mail) => state === 'ENDED' ? 'CLOSED' : state === 'SEND_RESULT_WAIT' ? 'EXECUTING' : state !== 'DRAFT_APPROVAL_WAIT' ? 'DONE' : mail.rejected?.at(-1)?.versionNo === mail.versionNo ? 'WRITING' : 'APPROVAL_WAIT'
 const checkOf = ({ vendorId, to }: Mail) => vendorId === 2 && to[0] !== 'buyer2@example.com' ? 'EMAIL_NOT_MATCHED' : 'MATCHED'
 
 // U-022의 drafts
@@ -77,7 +77,7 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
   if (req.method === 'GET') return json(200, { data: {
     draftId, draftVersionId: `${draftId}-v${mail.versionNo}`, kind: 'RFQ_MAIL', rfqVendorId: `rv-${n}-${vendorId}`, versionNo: mail.versionNo, payloadHash: hash(), to: mail.to, recipientCheck: checkOf(mail), subject: mail.subject, body: mail.body, attachments: [], status: statusOf(state, mail),
     holdReason: work.held ? '예산 확인' : null, needsReapproval: false, changesFromLastApproved: null, priceCutRequested: false, legalReview: null, isFallbackModel: vendorId === 3, fallbackAckAt: mail.acked ?? null,
-    approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ? [{ approvalId: 'r', decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${mail.rejected}` }] : [])],
+    approvals: [...mail.sends.map((s) => ({ approvalId: s.approvalId, decision: 'APPROVED', approvedPayloadHash: '' })), ...(mail.rejected ?? []).map((r) => ({ approvalId: r.approvalId, decision: 'REJECTED', approvedPayloadHash: `${draftId}-h${r.versionNo}` }))],
   } }), true
   const body = await readJson(req) as { to?: string[]; subject?: string; body?: string; payloadHash?: string; approvedPayloadHash?: string }
   const key = String(req.headers['idempotency-key'] ?? '')
@@ -88,12 +88,13 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     if (body.subject?.includes('충돌') && !mail.clashed) Object.assign(mail, { clashed: true, versionNo: mail.versionNo + 1, body: `${mail.body}\n(다른 창에서 고침)` })
     if (req.headers['if-match'] !== hash()) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.'), true
     if (body.to?.[0].endsWith('@example.net')) return fail('RECIPIENT_NOT_ALLOWED', '받는 사람을 확인해 주세요.'), true // example.net은 사내 주소로 봄
-    Object.assign(mail, body, { versionNo: mail.versionNo + 1 })
+    Object.assign(mail, body, { versionNo: mail.versionNo + 1, acked: undefined }) // 새 판은 다시 확인해야 함
     return json(200, { data: { draftId, versionNo: mail.versionNo, payloadHash: hash() } }), true
   }
   if (action === '/reject') {
-    mail.rejected = mail.versionNo
-    return json(200, { data: { approvalId: randomUUID(), decision: 'REJECTED' } }), true
+    const approvalId = randomUUID()
+    mail.rejected = [...mail.rejected ?? [], { approvalId, versionNo: mail.versionNo }]
+    return json(200, { data: { approvalId, decision: 'REJECTED' } }), true
   }
   if ((body.payloadHash ?? body.approvedPayloadHash) !== hash()) return fail('VERSION_MISMATCH', '초안이 바뀌었습니다.'), true
   if (action !== '/approve') {

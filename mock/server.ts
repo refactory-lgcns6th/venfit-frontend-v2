@@ -6,7 +6,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { answerHold } from './hold.ts'
-import { answerMail, askAgain, askJobs, draftsOf, legalJobs, writeNotices } from './mail.ts'
+import { answerMail, askAgain, askJobs, closeRfq, draftsOf, legalJobs, writeNotices } from './mail.ts'
 import { answerNego, proposals } from './nego.ts'
 import { answerQuotes, latestOf, sentOf } from './quotes.ts'
 import { answerReply, needsReply } from './reply.ts'
@@ -797,8 +797,14 @@ createServer(async (req, res) => {
     if (n === 1002 && vendorId === 4) return fail('ERP_UNAVAILABLE', '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
     const chosen = targets.get(n) ?? new Set<number>()
     targets.set(n, chosen)
+    const made = rfqOf(n).made.get(vendorId)
+    if (action === 'REMOVED' && made && made !== 'DRAFT_APPROVAL_WAIT') return fail('RFQ_ALREADY_SENT', '이미 견적요청을 진행한 업체입니다.')
+    if (action === 'REMOVED' && made) {
+      closeRfq(workOf(n), vendorId)
+      rfqOf(n).made.delete(vendorId)
+    }
     if (action === 'REMOVED') chosen.delete(vendorId)
-    else if (!rfqOf(n).made.has(vendorId)) chosen.add(vendorId)
+    else if (!made) chosen.add(vendorId)
     return json(200, { data: { rfqVendorId: randomUUID(), selectedVendorIds: [...chosen] } })
   }
 

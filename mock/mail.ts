@@ -13,18 +13,19 @@ import { reasonOf } from './hold.ts'
 
 export type Work = { n: number; made: Map<number, string>; conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; nameOf: (id: number) => string; closed: boolean; held: boolean; now: number }
 type Send = { executionId: string; requestKey: string; approvalId: string; status: string; targetId: string; startedAt: string; externalRef: null }
-type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: { approvalId: string; versionNo: number }[]; acked?: string; sends: Send[]; clashed?: boolean; kind?: 'NEGOTIATION_MAIL' | 'NOTICE_MAIL'; ask?: string /* 재문의, 협상, 통지 메일의 상태. 견적요청 메일의 상태는 업체의 상태를 따름 */ }
+type Mail = { n: number; vendorId: number; versionNo: number; to: string[]; subject: string; body: string; rejected?: { approvalId: string; versionNo: number }[]; acked?: string; sends: Send[]; clashed?: boolean; kind?: 'RFQ_MAIL' | 'NEGOTIATION_MAIL' | 'NOTICE_MAIL'; ask?: string /* 재문의, 협상, 통지 메일과 대상에서 뺀 견적요청 메일의 상태. 그 밖의 견적요청 메일은 업체의 상태를 따름 */ }
 
-const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를, 협상은 -n과, 통지는 -t와 차례를 붙임
+const mails = new Map<string, Mail>() // 초안 번호는 d-품목-업체. 재문의는 뒤에 -a와 차례를, 협상은 -n과, 통지는 -t와, 뺐다가 다시 고른 업체의 견적요청은 -r과 차례를 붙임
 const checked = new Set<string>()
 const legals = new Map<string, { key: string; taskRunId: string; readyAt: number; n: number; rating?: string; acked?: true; stopped: boolean }>() // 초안의 판마다 하나. 등급이 없으면 끝까지 검토하지 못함
 const resolved = new Map<string, unknown>() // 직접 정한 요청 키 → 결과
 const approved = new Map<string, string>() // 승인의 요청 키 → 발송
 
 const start = (mail: Mail, draftId: string, status: string, key = randomUUID() as string) => mail.sends.unshift({ executionId: randomUUID(), requestKey: key.replaceAll('-', ''), approvalId: randomUUID(), status, targetId: `${draftId}-v${mail.versionNo}`, startedAt: new Date().toISOString(), externalRef: null })
+const firstOf = (n: number, vendorId: number) => `d-${n}-${vendorId}${asksOf(n, vendorId, 'RFQ_MAIL').map((_, i) => `-r${i + 2}`).at(-1) ?? ''}`
 // 처음 볼 때 씀
 const mailOf = (work: Work, vendorId: number) => {
-  const draftId = `d-${work.n}-${vendorId}`
+  const draftId = firstOf(work.n, vendorId)
   const old = mails.get(draftId)
   if (old) return old
   const { deliveryPlace, paymentTerms } = work.conditions
@@ -115,10 +116,13 @@ export const negoSending = (n: number, vendorId: number) => asksOf(n, vendorId, 
 // 협상을 끝내면 보내지 않은 협상 메일을 닫고, 목표를 고치면 바뀐 것으로 둠
 export const closeNego = (n: number, vendorId: number, as = 'CLOSED') => { for (const [, m] of asksOf(n, vendorId, 'NEGOTIATION_MAIL')) if (m.ask !== 'REPLY_WAIT' && m.ask !== 'CLOSED') m.ask = as }
 
+// U-046. 대상에서 뺀 업체의 초안을 닫음
+export const closeRfq = (work: Work, vendorId: number) => void Object.assign(mailOf(work, vendorId), { kind: 'RFQ_MAIL', ask: 'CLOSED' })
+
 // U-022의 drafts
 export const draftsOf = (work: Work, vendorId: number) => {
   settle(work)
-  return [[`d-${work.n}-${vendorId}`, mailOf(work, vendorId)] as const, ...asksOf(work.n, vendorId), ...asksOf(work.n, vendorId, 'NEGOTIATION_MAIL'), ...asksOf(work.n, vendorId, 'NOTICE_MAIL')].map(([draftId, mail]) => {
+  return [...asksOf(work.n, vendorId, 'RFQ_MAIL'), [firstOf(work.n, vendorId), mailOf(work, vendorId)] as const, ...asksOf(work.n, vendorId), ...asksOf(work.n, vendorId, 'NEGOTIATION_MAIL'), ...asksOf(work.n, vendorId, 'NOTICE_MAIL')].map(([draftId, mail]) => {
     const status = statusOf(stateOf(work, mail), mail)
     return { draftId, kind: mail.kind ?? (mail.ask ? 'REINQUIRY_MAIL' : 'RFQ_MAIL'), status, sentAt: status === 'DONE' ? mail.sends[0].startedAt : null }
   })
@@ -173,13 +177,13 @@ export async function answerMail(req: IncomingMessage, res: ServerResponse, url:
     return json(200, { data: { status: last.status, result: null, lastCheckedAt: new Date().toISOString() } }), true
   }
 
-  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-[ant]\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge|\/legal-review(?:\/acknowledge)?)?$/)
+  const draft = path.match(/^\/(?:mail-drafts|draft-versions)\/(d-(\d+)-(\d+)(?:-[antr]\d+)?)(?:-v\d+)?(\/approve|\/reject|\/fallback-review\/acknowledge|\/legal-review(?:\/acknowledge)?)?$/)
   if (!draft) return false
   await wait(300)
   const [, draftId, n, id, action] = draft
   const [work, vendorId] = [workOf(Number(n)), Number(id)]
   settle(work)
-  const mail = /-[ant]\d+$/.test(draftId) ? mails.get(draftId) : work.made.has(vendorId) ? mailOf(work, vendorId) : undefined
+  const mail = mails.get(draftId) ?? (!/-[antr]\d+$/.test(draftId) && work.made.has(vendorId) ? mailOf(work, vendorId) : undefined)
   if (!mail) return fail('NOT_FOUND', '메일 초안을 찾을 수 없습니다.'), true
   const state = stateOf(work, mail)
   const hash = () => `${draftId}-h${mail.versionNo}`

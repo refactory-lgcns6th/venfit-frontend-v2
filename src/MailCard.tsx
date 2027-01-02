@@ -25,6 +25,7 @@ type Props = {
   onStay: () => void
   onSent: () => void // 발송 상태가 바뀌었을 수 있음
   onDropped?: (text: string) => void // 협상 목표가 바뀌어 이 초안이 닫힘
+  onRemove?: () => void // 이 업체를 견적요청 대상에서 뺌. 보내기 전에만 있음
   onSignedOut: () => void
 }
 type Said = { text: string; error?: true; status?: Result['status']; revoking?: true }
@@ -35,7 +36,7 @@ const working = new Map<string, { what: string; done: Promise<Done | undefined> 
 const ended = new Set<string>() // ERP에서 종결돼 다시 승인할 수 없는 초안. 메일 조회로는 알 수 없어 떠났다 와도 남게 함
 
 // 조회(U-052)할 때마다 받는 사람을 ERP와 다시 비교함
-export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed, onlyPanel, opened, onOpen, onClose, onStay, onSent, onDropped, onSignedOut }: Props) {
+export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed, onlyPanel, opened, onOpen, onClose, onStay, onSent, onDropped, onRemove, onSignedOut }: Props) {
   const [mail, setMail] = useState<Mail>()
   const [send, setSend] = useState<Send | 'failed'>() // 지금 판의 마지막 발송
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
@@ -340,6 +341,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
               {resolvable && !deciding && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => { onStay(); changeFound({ of: last.executionId, sentAt: '', messageId: '', closed: false, note: '' }); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>결과 직접 정하기</button>}
               {writable && notice?.editable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { onStay(); write(editOf(mail!)); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치기</button>}
               {writable && notice?.rejectable && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => decide('reject', mail!, path, { reason }), `${path}/reject`)}>거절하기</button>}
+              {onRemove && notice?.unsent && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => confirm('이 업체를 대상에서 뺄까요?', '초안도 닫히고, 닫힌 초안은 되살릴 수 없어요.', '빼기', onRemove)}>대상에서 빼기</button>}
             </div>
             {deciding && last && <ResolveForm name={name} send={last} found={deciding} doing={!!doing} locked={stale} onChange={changeFound} onSave={() => resolve(mail!, last, deciding)} onClose={() => { changeFound(); box.current!.focus({ preventScroll: true }) }} />}
           </div>

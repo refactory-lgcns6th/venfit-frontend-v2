@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
 import { api, type ApiError } from './api'
 import { Card } from './Card'
 import { whenOf } from './format'
@@ -9,10 +9,12 @@ import { openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, unche
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
 
+const LOADING = 'ERP 접수 결과를 불러오고 있어요.'
+
 // 선정한 품목의 ERP 전송과 업체별 접수 결과(U-022, U-097)
-export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; onStay: () => void; onSignedOut: () => void }) {
+export function TransferCard({ lineId, from, onStay, onSignedOut }: { lineId: string; from?: RefObject<HTMLElement | null>; /* 방금 선정한 카드 */ onStay: () => void; onSignedOut: () => void }) {
   const [list, setList] = useState<Transfer[]>()
-  const [busy, setBusy] = useState<string>()
+  const [busy, setBusy] = useState<string | undefined>(LOADING)
   const [stale, setStale] = useState(false) // 결과를 새로 읽지 못함
   const [error, setError] = useState<string>()
   const [said, setSaid] = useState<string>()
@@ -20,12 +22,13 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLElement>(null)
   const live = useRef<HTMLDivElement>(null)
+  const shown = useRef(false)
   const opened = useRef<string>(undefined) // 그만두면 누른 버튼으로 초점을 돌려줌
 
   useEffect(() => {
     const stop = new AbortController()
     const { signal } = stop
-    setBusy('ERP 접수 결과를 불러오고 있어요.')
+    setBusy(LOADING)
     setError(undefined)
     setSaid(undefined)
     api<{ erpTransfers: { draftId: string }[] }>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}`, { signal })
@@ -45,7 +48,12 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
 
   // 아래쪽 입력칸에서 누르면 카드 위쪽의 안내가 화면 밖에 있을 수 있음
   useEffect(() => {
-    if (box.current!.contains(document.activeElement)) live.current!.scrollIntoView({ block: 'nearest' })
+    if (busy && box.current!.contains(document.activeElement)) live.current!.scrollIntoView({ block: 'nearest' })
+    if (busy || shown.current) return
+    shown.current = true
+    if (!from?.current?.contains(document.activeElement)) return
+    box.current!.focus({ preventScroll: true }) // 방금 선정했으면 처음 읽은 결과를 바로 보여 줌
+    box.current!.scrollIntoView({ block: 'nearest' })
   }, [busy])
 
   const hold = () => {
@@ -95,6 +103,7 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
     return settledOf(await api<Parameters<typeof settledOf>[0]>('POST', target, { body, idempotencyKey: keyFor(keys, target + JSON.stringify(body)) }))
   }, unsettledOf)
 
+  const headOf = (t: Transfer) => (list!.length > 1 && t.approvedAt ? `${whenOf(t.approvedAt)}에 승인한 전송. ` : '') + stateOf(t)
   const unread = stale || list?.some((t) => t.status === 'EXECUTING' && !openOf(t)) // 아직 보내는 중이라 다시 물어볼 접수가 없음
   return (
     <Card title="ERP 전송 결과" box={box}>
@@ -103,14 +112,14 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
         {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
         {said && <p>{said}</p>}
-        {list && !list.length && <p>ERP로 보낸 기록이 없어요.</p>}
+        {list && <p>{list.length ? headOf(list[0]) : 'ERP로 보낸 기록이 없어요.'}</p>}
       </div>
-      {list?.map((t) => {
+      {list?.map((t, i) => {
         const unknown = t.receipts.filter((r) => r.status === 'UNKNOWN')
         const typing = unknown.find((r) => r.handoffReceiptId === open)
         return (
           <Fragment key={t.draftId}>
-            <div className="card-body"><p>{list.length > 1 && t.approvedAt && `${whenOf(t.approvedAt)}에 승인한 전송. `}{stateOf(t)}</p></div>
+            {i > 0 && <div className="card-body"><p>{headOf(t)}</p></div>}
             {t.receipts.length > 0 && (
               <div className="tbl-wrap">
                 <table>

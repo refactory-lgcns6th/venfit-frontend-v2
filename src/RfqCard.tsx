@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { Card } from './Card'
+import { DeadlinePanel } from './DeadlinePanel'
 import { MailCard } from './MailCard'
+import type { Sync } from './nego'
 import { ReplyPanel } from './ReplyPanel'
-import { droppedOf, type Ask, type Dropped, type jobOf, type underway } from './rfq'
+import { droppedOf, extendable, type Ask, type Dropped, type jobOf, type Rfq, type underway } from './rfq'
 
 type Props = {
   empNo: string
-  rfqId?: string
+  rfq?: Rfq | null
+  sync: Sync
   vendors: ReturnType<typeof underway>
   changes: number // 대화에서 메일이 바뀌었을 수 있을 때마다 늘어남
   readOnly: boolean
@@ -16,6 +19,7 @@ type Props = {
   panel?: string // 지금 열린 상세 패널. 한 번에 하나만 엶
   onPanel: (key?: string) => void
   onStay: () => void // 누른 뒤 카드가 길어져도 보던 곳이 밀리지 않게 함
+  onSearchMore?: () => boolean // 추가 후보를 찾을 수 있을 때만 있음. 찾기 시작했는지 줌
   onSent: () => void // 업체의 상태가 바뀌었을 수 있음
   onAnswered: (rfqVendorId: string) => void // 업체의 질문에 답했다고 표시함
   onSignedOut: () => void
@@ -23,10 +27,11 @@ type Props = {
 
 const keyOf = (draftId: string) => `mail-${draftId}`
 const replyKey = (rfqVendorId: string) => `reply-${rfqVendorId}`
+const DEADLINE = 'deadline'
 const drops = new Map<string, Dropped>() // 목표가 바뀌어 보내지 못한 협상 메일. 곧 카드가 사라지고, 그사이 다른 대화에 다녀와도 까닭을 알게 화면 밖에 둠
 
 // 견적요청한 업체의 상태와 메일. 할 일이 남은 메일은 카드로, 이미 보낸 메일은 전문만 보여 줌
-export function RfqCard({ empNo, rfqId, vendors, changes, readOnly, closed, jobs, onAsk, panel, onPanel, onStay, onSent, onAnswered, onSignedOut }: Props) {
+export function RfqCard({ empNo, rfq, sync, vendors, changes, readOnly, closed, jobs, onAsk, panel, onPanel, onStay, onSearchMore, onSent, onAnswered, onSignedOut }: Props) {
   const shown = useRef(new Set<string>()) // 보낸 뒤에도 결과를 읽을 수 있게 한번 보인 메일은 화면을 떠날 때까지 둠
   const opener = useRef<HTMLElement>(null) // 패널을 닫으면 돌아갈 버튼
   const box = useRef<HTMLElement>(null)
@@ -45,15 +50,17 @@ export function RfqCard({ empNo, rfqId, vendors, changes, readOnly, closed, jobs
   }
   const close = () => {
     onPanel()
-    opener.current?.focus({ preventScroll: true })
+    const back = opener.current?.isConnected ? opener : box // 보는 사이 버튼이 사라졌을 수 있음
+    back.current?.focus({ preventScroll: true })
   }
   const replying = vendors.find((v) => v.mailed && replyKey(v.rfqVendorId) === panel)
-  const lost = /^(mail|reply)-/.test(panel ?? '') && !replying && !mails.some((m) => keyOf(m.draftId) === panel)
+  const lost = panel === DEADLINE ? !rfq || !vendors.length : /^(mail|reply)-/.test(panel ?? '') && !replying && !mails.some((m) => keyOf(m.draftId) === panel)
   useEffect(() => { if (lost) onPanel() }, [lost]) // 업체가 가려졌다 돌아와도 패널이 저절로 열려 쓰던 글을 끊지 않게 함
+  const waiting = extendable(rfq)
   if (!vendors.length) return null
   return (
     <>
-      <Card title="견적요청" meta={`${vendors.length}곳`} box={box} linked={!!replying || mails.some(({ draftId }) => keyOf(draftId) === panel && !shown.current.has(draftId))}>
+      <Card title="견적요청" meta={`${vendors.length}곳`} box={box} linked={!!replying || panel === DEADLINE || mails.some(({ draftId }) => keyOf(draftId) === panel && !shown.current.has(draftId))}>
         <div className="tbl-wrap">
           <table>
             <thead><tr><th>업체</th><th>상태</th><th><span className="sr">메일</span></th><th><span className="sr">회신</span></th></tr></thead>
@@ -70,6 +77,7 @@ export function RfqCard({ empNo, rfqId, vendors, changes, readOnly, closed, jobs
           </table>
         </div>
         <div className="card-foot">
+          {!readOnly && !closed && !!waiting.length && <button type="button" className="btn btn-sec" aria-pressed={panel === DEADLINE} onClick={(e) => open(DEADLINE, e.currentTarget)}>{waiting.some((v) => v.overdue) ? '회신 마감 처리하기' : '회신 기한 늘리기'}</button>}
           {jobs.map(({ what, note, recheck }) => note?.again && <button key={what} type="button" className="btn btn-sec" aria-label={`${what} 초안 다시 확인`} onClick={() => { box.current!.focus({ preventScroll: true }); recheck() }}>다시 확인</button>)}
           <div role="status">
             {jobs.map(({ what, name, note }) => note && <p key={what} className={note.error ? 'err' : 'note'}>{name}: {note.text}</p>)}
@@ -81,7 +89,8 @@ export function RfqCard({ empNo, rfqId, vendors, changes, readOnly, closed, jobs
         <MailCard key={draftId} empNo={empNo} name={name} what={what} draftId={draftId} changes={changes} readOnly={readOnly} closed={closed} onlyPanel={!shown.current.has(draftId)} opened={keyOf(draftId) === panel}
           onOpen={(by) => open(keyOf(draftId), by)} onClose={close} onStay={onStay} onSent={onSent} onDropped={(text) => drops.set(rfqVendorId, { draftId, text })} onSignedOut={onSignedOut} />
       ))}
-      {rfqId && replying && <ReplyPanel key={replying.rfqVendorId} empNo={empNo} rfqId={rfqId} {...replying} readOnly={readOnly} closed={!!closed} changes={changes}
+      {rfq && panel === DEADLINE && <DeadlinePanel key={rfq.rfqId} empNo={empNo} rfq={rfq} sync={sync} open={!readOnly && !closed} onSearchMore={onSearchMore} onChanged={onSent} onLeave={() => onPanel()} onClose={close} onSignedOut={onSignedOut} />}
+      {rfq && replying && <ReplyPanel key={replying.rfqVendorId} empNo={empNo} rfqId={rfq.rfqId} {...replying} readOnly={readOnly} closed={!!closed} changes={changes}
         asking={{ note: asking.of === replying.rfqVendorId ? asking.note : undefined, busy: !!asking.writing, unsent: !!replying.ask?.unsent, recheck: asking.recheck, start: (fields) => onAsk({ rfqVendorId: replying.rfqVendorId, before: replying.ask?.unsent ? undefined : replying.ask?.draftId }, fields) }}
         onAnswered={() => onAnswered(replying.rfqVendorId)} onChanged={onSent} onClose={close} onSignedOut={onSignedOut} />}
     </>

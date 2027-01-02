@@ -1,5 +1,6 @@
 import type { ApiError } from './api'
 import { STATUS as MAIL_STATUS } from './mail.ts'
+import { receivedOf } from './reply.ts'
 import type { Stuck } from './useTask'
 
 // U-022의 rfq. 형식은 U-051과 같음
@@ -7,7 +8,7 @@ export type Rfq = {
   rfqId: string
   replyDeadline: string | null
   conditions: { deliveryPlace?: string | null; paymentTerms?: string | null } | null
-  vendors: { rfqVendorId: string; vendorId: number; vendorName: string | null; status: string; needsBuyerReply?: boolean; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
+  vendors: { rfqVendorId: string; vendorId: number; vendorName: string | null; status: string; replyDeadline?: string | null; needsBuyerReply?: boolean; drafts: { draftId: string; kind: string; status: string; sentAt?: string | null }[] }[]
 }
 
 export const STATUS: Record<string, string> = {
@@ -107,6 +108,27 @@ const NEGO_REFUSED: Record<string, string> = {
   LINE_CLOSED: '끝난 업무라 협상 메일을 만들 수 없어요.',
 }
 export const negoRefusedOf = (e: Refused) => refusal(NEGO_REFUSED, e)
+
+// U-063. 메일을 보냈고 끝나지 않은 업체만 기한을 늘릴 수 있음
+export const extendable = (rfq?: Rfq | null, now = new Date()) => (rfq?.vendors ?? []).filter((v) => v.status !== 'ENDED' && v.status !== 'REMOVED' && v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {
+  const late = !!v.replyDeadline && new Date(v.replyDeadline) <= now
+  return {
+    rfqVendorId: v.rfqVendorId, name: v.vendorName ?? '업체명 없음', deadline: v.replyDeadline ?? undefined,
+    text: `${STATUS[v.status] ?? '진행 중'} · ${v.replyDeadline ? `${receivedOf(v.replyDeadline)}까지${late ? ' · 기한 지남' : ''}` : '회신 기한 없음'}`,
+    overdue: late && ['NO_REPLY', 'DEADLINE_DECISION_WAIT'].includes(v.status), // 회신 대기·확인 대기는 미회신으로 확정하지 않음
+  }
+})
+export const extended = (rfq: Rfq, { ids, to }: { ids: string[]; to: string }) => ids.every((id) => Date.parse(rfq.vendors.find((v) => v.rfqVendorId === id)?.replyDeadline ?? '') >= Date.parse(to))
+
+// 견적서를 받은 업체가 있어야 받은 견적으로 진행할 수 있음
+export const quotedAny = (rfq: Rfq) => rfq.vendors.some((v) => ['QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status))
+
+// 새 기한은 지금과 고른 업체의 기한보다 모두 뒤여야 함
+export function earliestDay(deadlines: (string | undefined)[], now = new Date()) {
+  const last = Math.max(now.getTime(), ...deadlines.map((d) => d ? Date.parse(d) : 0))
+  const day = dateOf(new Date(last))
+  return Date.parse(endOf(day)) > last ? day : dateOf(new Date(last + 86400_000))
+}
 
 // U-125. 견적요청을 보낸 업체와 그 업체의 통지 메일. 쓰다 멈췄거나 거절한 초안은 다시 만들 수 있음
 export const noticesOf = (rfq?: Rfq | null) => (rfq?.vendors ?? []).filter((v) => v.drafts.some((d) => d.kind === 'RFQ_MAIL' && d.sentAt)).map((v) => {

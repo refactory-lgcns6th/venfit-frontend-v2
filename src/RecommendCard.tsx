@@ -346,6 +346,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const canFind = able && choosable(run) && run.hasMore && !more.stuck?.recheck && !late
   const canDig = able && diggable(run) && dig.stuck?.text !== DIG_LIMIT
   const canRerun = able && rerunnable(run)
+  const sync = rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'
   const comparable = !hidden && sent.some((v) => v.replied)
   const form = pickable && !blocked && !!chosen.length && !drafting.length && !unseen && !rfqFailed && rfq !== undefined
   const said = hidden ? [] : [
@@ -447,11 +448,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
+    <RfqCard empNo={empNo} rfq={rfq} sync={sync} onSearchMore={canFind && run ? () => !reading && !!box.current && (findMore(run), true) : undefined} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload}
       jobs={jobs} onAsk={(ask, missingFields) => { onStay(); setAsked(undefined); reinquiry.start({ rfqVendorId: ask.rfqVendorId, missingFields }, ask) }}
       onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {notices.length > 0 && <NoticeCard empNo={empNo} rfqId={rfq!.rfqId} vendors={notices} changes={changes} reading={reading} unread={rfqFailed} panel={panel} onPanel={onPanel} onStay={onStay} onChanged={reload} onSignedOut={onSignedOut} />}
-    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={rfqFailed ? 'failed' : reading || rfq === undefined ? 'reading' : 'done'} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {
+    {comparing > 0 && !hidden && <CompareCard key={comparing} empNo={empNo} lineId={lineId} rfq={rfq} sync={sync} isHeld={isHeld} mailing={{ ...jobs[1], forget: forgetNego, leave: leaveNego, start: (rfqVendorId, versionId) => {
       onStay()
       setMailed(undefined)
       const last = sent.find((v) => v.rfqVendorId === rfqVendorId)?.nego

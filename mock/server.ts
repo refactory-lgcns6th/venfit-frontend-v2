@@ -84,10 +84,11 @@ const closed = new Map([[1001, { closedReason: 'PR_DELETED', closedAt: '2026-12-
 const heldAt = new Map<number, number>([[1019, Date.now()], [1031, Date.now()]]) // 보류한 품목과 시각. 작업의 시계가 멈춤
 const clock = (n: number) => heldAt.get(n) ?? Date.now()
 // 견적요청. made는 초안을 만든 업체와 상태임. 납품 장소에 '거절', '중단', '유실', '삭제'를 쓰면 그 상황을 흉내 냄
-type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
+type Rfq = { conditions: { deliveryPlace?: string; paymentTerms?: string }; replyDeadline: string; deadlines: Map<number, string>; made: Map<number, string>; key?: string; taskRunId?: string; readyAt: number; ids: number[]; stopped?: boolean; late?: boolean }
 const rfqs = new Map<number, Rfq>()
+const decisions = new Set<string>() // U-063으로 저장한 요청의 키
 const rfqOf = (n: number) => {
-  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : n === 1033 ? [[1, 'QUOTE_REVIEW'], [2, 'REPLIED_NO_QUOTE'], [3, 'REPLY_CHECK_WAIT'], [4, 'NO_REPLY'], [5, 'REPLY_WAIT'], [6, 'QUOTE_REVIEW'], [7, 'QUOTED'], [8, 'QUOTE_REVIEW']] : []), readyAt: 0, ids: [] }
+  const rfq = rfqs.get(n) ?? { conditions: n === 1002 ? { deliveryPlace: '아산 1공장' } : {}, replyDeadline: new Date(Date.now() + 7 * 86400_000).toISOString(), deadlines: new Map<number, string>(), made: new Map<number, string>(n === 1002 ? [[2, 'NO_REPLY'], [3, 'DRAFT_APPROVAL_WAIT'], [5, 'REPLY_CHECK_WAIT']] : n === 1012 ? [[9, 'REPLY_WAIT']] : n === 1025 ? [[1, 'QUOTED'], [2, 'QUOTED'], [3, 'QUOTE_REVIEW'], [4, 'NO_REPLY'], [5, 'REPLIED_NO_QUOTE']] : n === 1013 ? [[1, 'ENDED'], [2, 'ENDED'], [4, 'ENDED']] : n === 1031 ? [[1, 'DRAFT_APPROVAL_WAIT']] : n === 1032 ? [[1, 'SEND_RESULT_WAIT'], [2, 'ENDED']] : n === 1033 ? [[1, 'QUOTE_REVIEW'], [2, 'REPLIED_NO_QUOTE'], [3, 'REPLY_CHECK_WAIT'], [4, 'NO_REPLY'], [5, 'REPLY_WAIT'], [6, 'QUOTE_REVIEW'], [7, 'QUOTED'], [8, 'QUOTE_REVIEW']] : []), readyAt: 0, ids: [] }
   rfqs.set(n, rfq)
   if (rfq.ids.length && clock(n) >= rfq.readyAt) {
     for (const id of rfq.stopped ? [] : rfq.ids) {
@@ -98,6 +99,9 @@ const rfqOf = (n: number) => {
   }
   return rfq
 }
+// 업체별 기한. 회신이 없는 업체는 어제 끝난 것으로 봄
+const deadlineOf = (rfq: Rfq, id: number) => rfq.deadlines.get(id) ?? (rfq.made.get(id) === 'NO_REPLY' ? new Date(started - 86400_000).toISOString() : rfq.replyDeadline)
+const started = Date.now()
 const nameOf = (id: number) => runOf(1002)!.vendors.find((v) => v.vendorId === id)?.vendorName as string ?? ({ 7: '우진정공', 8: '세명정밀' }[id] ?? '성진볼트')
 const workOf = (n: number) => ({ ...rfqOf(n), n, nameOf, closed: closed.has(n), held: heldAt.has(n), now: clock(n) })
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 업체는 접수할 때 나오고 작업은 5초 걸림
@@ -585,7 +589,7 @@ createServer(async (req, res) => {
     const rfq = rfqOf(n)
     const late = n === 1023 && rfq.made.size > 0 && !rfq.late // 초안을 만든 뒤 첫 조회에는 아직 없음
     if (late) rfq.late = true
-    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : draftsOf(workOf(n), vendorId) }))
+    const vendors = [...late ? [] : rfq.made, ...[...targets.get(n) ?? []].map((id): [number, string] => [id, 'SELECTED'])].map(([vendorId, state]) => ({ rfqVendorId: `rv-${n}-${vendorId}`, vendorId, vendorName: nameOf(vendorId), status: state, replyDeadline: deadlineOf(rfq, vendorId), needsBuyerReply: needsReply(n, vendorId), drafts: state === 'SELECTED' ? [] : draftsOf(workOf(n), vendorId) }))
     const moved = vendors.filter((v) => !['SELECTED', 'REMOVED'].includes(v.status))
     const stage = sentOf(n).length && sentOf(n).every((t) => t.status === 'DONE') ? 'ERP_TRANSFER' : latestOf(n).comparisonId ? 'COMPARE' : moved.some((v) => ['REPLIED_NO_QUOTE', 'QUOTE_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(v.status)) ? 'REPLY' : moved.some((v) => v.drafts.some((d) => d.sentAt)) ? 'RFQ' : runOf(n)?.status === 'DONE' ? 'RECOMMEND' : null
     return json(200, { data: { purchaseRequestLineId: `line-${n}`, stage, onHold: heldAt.has(n), ...closed.get(n), rfq: vendors.length ? { rfqId: `rfq-${n}`, conditions: rfq.conditions, replyDeadline: rfq.replyDeadline, status: 'OPEN', vendors } : null, erpTransfers: sentOf(n) } })
@@ -619,6 +623,39 @@ createServer(async (req, res) => {
     rfq.stopped = conditions?.deliveryPlace?.includes('중단')
     console.log(`견적요청 접수 ${n}`)
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
+  }
+
+  // U-063. 사유에 '선정'을 쓰면 그사이 업체를 정한 것으로 보고, '유실'을 쓰면 저장한 뒤 첫 응답이 없음
+  const decision = url.pathname.match(/^\/api\/v1\/rfqs\/rfq-(\d+)\/deadline-decisions$/)
+  if (decision && req.method === 'POST') {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    const key = String(req.headers['idempotency-key'] ?? '')
+    if (!key) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.')
+    const n = Number(decision[1])
+    const { action, rfqVendorIds, newDeadlineAt, reason } = await readJson(req) as { action: string; rfqVendorIds: string[]; newDeadlineAt: string; reason: string }
+    await wait(700)
+    const rfq = rfqOf(n)
+    const ids = rfqVendorIds.map((id) => Number(id.split('-')[2]))
+    const decided = () => json(200, { data: { rfqId: `rfq-${n}`, vendors: ids.map((id) => ({ rfqVendorId: `rv-${n}-${id}`, status: rfq.made.get(id), replyDeadline: deadlineOf(rfq, id) })) } })
+    if (decisions.has(key)) return decided()
+    if (closed.has(n)) return fail('LINE_CLOSED', '끝난 업무입니다.')
+    if (ids.some((id) => !rfq.made.has(id))) return fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.')
+    if (reason.includes('선정')) return fail('ALREADY_SELECTED', '이미 업체 선정이 끝난 품목행입니다.')
+    if (action === 'REVIEW_RECEIVED' && ids.some((id) => new Date(deadlineOf(rfq, id)) > new Date())) return fail('VALIDATION_FAILED', '견적요청을 보내지 않았거나 회신 기한이 지나지 않은 업체가 있습니다.')
+    if (action === 'EXTEND') {
+      if (ids.some((id) => rfq.made.get(id) === 'ENDED')) return fail('VENDOR_NOT_ELIGIBLE', '견적요청을 보내지 않았거나 끝난 업체가 있습니다.')
+      if (!(new Date(newDeadlineAt) > new Date()) || ids.some((id) => new Date(newDeadlineAt) <= new Date(deadlineOf(rfq, id)))) return fail('INVALID_DUE_DATE', '새 회신 기한은 지금과 업체의 기존 기한보다 뒤여야 합니다.')
+      for (const id of ids) {
+        rfq.deadlines.set(id, new Date(newDeadlineAt).toISOString())
+        if (['NO_REPLY', 'REPLY_CHECK_WAIT', 'DEADLINE_DECISION_WAIT'].includes(rfq.made.get(id)!)) rfq.made.set(id, 'REPLY_WAIT')
+      }
+    }
+    decisions.add(key)
+    console.log(`회신 마감 결정 ${n} ${action}`)
+    return reason.includes('유실') ? res.destroy() : decided()
   }
 
   if (/^\/api\/v1\/purchase-request(s|-lines)\/[^/]+\/(hold|resume|audit-trail)$/.test(url.pathname)) {

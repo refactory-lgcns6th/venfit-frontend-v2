@@ -102,6 +102,7 @@ export function CompareCard({ empNo, lineId, rfq, sync, frozen, held, isHeld, ma
         setTyped((t) => t === asked.date ? undefined : t) // 계산하는 동안 새로 고른 날짜는 남김
         setGone(undefined)
         setState('done')
+        if (!locked) onGone() // 비교표를 만들면 진행 단계가 바뀜
       },
       (e: ApiError) => {
         if (signal.aborted) return

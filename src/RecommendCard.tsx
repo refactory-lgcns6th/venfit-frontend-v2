@@ -11,6 +11,9 @@ import { askRefusedOf, jobOf, negoRefusedOf, rejectedOf, repliedTo, seenIn, unde
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
 import { RunCompare } from './RunCompare'
+import { running as selecting } from './select'
+import type { LineStage } from './stages'
+import { running as transferring } from './TransferCard'
 import { changing } from './useQuoteSave'
 import { useTask, type Stuck } from './useTask'
 
@@ -22,6 +25,7 @@ type Props = {
   panel?: string // 지금 열린 상세 패널. 한 번에 하나만 엶
   onPanel: (key?: string) => void
   onStay: () => void // 누른 뒤 표 아래가 길어져도 표가 밀리지 않게 함
+  onLine: (read: LineStage | ApiError) => void // 품목의 진행 단계를 읽었거나 읽지 못함
   onSignedOut: () => void
 }
 
@@ -36,7 +40,7 @@ const queues = new Map<string, Promise<void>>()
 const seen = new Map<string, Run>()
 
 // U-040
-export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel, onStay, onSignedOut }: Props) {
+export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel, onStay, onLine, onSignedOut }: Props) {
   const [run, setRun] = useState<Run | null>() // 없으면 처음 불러오는 중, null이면 추천 기록이 없음
   const [prior, setPrior] = useState<Run>() // 다시 평가하기 전의 추천
   const [failed, setFailed] = useState(false)
@@ -105,9 +109,10 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
       setBusy(false)
     })
     // U-022. 추천과 따로 늦거나 실패해도 표는 볼 수 있게 함
-    const line = ready.then(() => api<{ rfq: Rfq | null; onHold?: boolean; closedReason?: string; closedAt?: string }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })).then(
+    const line = ready.then(() => api<LineStage & { rfq: Rfq | null }>('GET', path, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) })).then(
       ({ rfq, onHold = false, ...line }) => {
         look()
+        onLine({ onHold, ...line })
         setClosed(closedOf(line))
         setHolding({ on: onHold && !line.closedReason })
         setRfq(rfq)
@@ -120,6 +125,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         look()
+        onLine(e)
         setRfqFailed(true)
       },
     ).then(() => { if (!stop.signal.aborted) {
@@ -182,9 +188,11 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
     setReading(true) // 다시 읽기 전에 결과를 말하지 않음
     setTries((n) => n + 1)
   }
-  useEffect(() => { // 다녀오는 사이 끝난 회신 연결과 견적 값을 반영함
+  useEffect(() => { // 다녀오는 사이 끝난 회신 연결과 견적 값, 선정과 전송을 반영함
     for (const { done } of linking.values()) void done.then(reload)
     for (const done of changing.values()) void done.then(reload)
+    void selecting.get(lineId)?.then(reload)
+    void transferring.get(lineId)?.done.then(reload)
   }, [])
   // U-050
   const draft = useTask<number[]>(`${path}/rfqs`, {

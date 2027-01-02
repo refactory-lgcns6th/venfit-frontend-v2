@@ -16,6 +16,8 @@ import { HoldPanel } from './HoldPanel'
 import { today } from './Home'
 import { ItemChoiceCard } from './ItemChoiceCard'
 import { RecommendCard } from './RecommendCard'
+import { RequestStage, StageBar } from './StageBar'
+import { missedStage, ofDraft, ofLine, type StageRead } from './stages'
 import { EDITABLE, FINAL, statusNow, type Outcome } from './submit'
 import { piecesOf, type Asked, type Target } from './target'
 import { UsagePanel } from './UsagePanel'
@@ -60,6 +62,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const [lineId, setLineId] = useState<string>() // 이 대화의 품목. 여러 개면 어느 것인지 알 수 없어 비워 둠
   const [panel, setPanel] = useState<string>() // 열린 상세 패널
   const [reads, setReads] = useState(0) // 대화를 불러오거나 답변을 받은 횟수
+  const [staged, setStaged] = useState<StageRead>() // 구매 담당자가 보는 품목의 진행 단계
   const meter = useRef<HTMLButtonElement>(null) // 패널을 닫으면 돌아갈 버튼
   const holder = useRef<HTMLButtonElement>(null)
   const recorder = useRef<HTMLButtonElement>(null)
@@ -76,6 +79,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
   const [saving, setSaving] = useState(false)
   const [settling, setSettling] = useState(0) // 불러오는 중인 초안 수
   const left = useRef(false) // 다른 대화로 옮기거나 로그아웃함
+  const readAt = useRef(new Map<string, string>()) // 초안마다 최신 내용을 마지막으로 읽은 때
 
   // U-010. 이벤트에는 품목행 ID만 있어 품목명은 초안에서 가져옴
   const readDraft = async (purchaseRequestId: string) => {
@@ -97,6 +101,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         const d = await readDraft(purchaseRequestId)
         if (d.versionNo >= versions.current.get(purchaseRequestId)! && awaited.current.get(purchaseRequestId)?.(d) !== false) {
           awaited.current.delete(purchaseRequestId)
+          readAt.current.set(purchaseRequestId, new Date().toISOString())
           return d
         }
         last = 'OUTDATED'
@@ -299,6 +304,7 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     // 다른 대화로 옮기면 App이 key를 바꿔 새로 그림
   }, [])
   const held = useSyncExternalStore(watchHolds, holdsEnded)
+  useEffect(() => setStaged(undefined), [lineId]) // 다른 품목의 단계를 남기지 않음
 
   // 답하는 중에 다른 대화에 다녀와도 이어지게, 카드가 아니라 남긴 결과를 보고 이음
   useEffect(() => {
@@ -377,6 +383,9 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     </Card>
   )
   const prNo = onlyPrOf(summary)
+  const newest = lines.flatMap((l) => l.drafts ?? []).at(-1)
+  const status = newest && !veiled[newest] ? statusNow(drafts[newest], outcomes[newest]?.seen) : undefined
+  const drafting = newest ? ofDraft(status, unread[newest], readAt.current.get(newest)) : undefined // 이 대화에서 만드는 구매요청
   const waiting = phase === 'working' && lines.at(-1)?.from === 'user'
   const fresh = !lines.length && !lineId && phase === 'idle' && !failure
   const FirstScreen = channel === 'BUYER' ? BuyerHome : RequesterHome
@@ -391,13 +400,19 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'hold'} ref={holder} onClick={() => { hideShown(); setPanel(panel === 'hold' ? undefined : 'hold') }}>보류·재개</button>}
         {lineId && prNo && <button type="button" className="btn btn-sec" aria-pressed={panel === 'audit'} ref={recorder} onClick={() => setPanel(panel === 'audit' ? undefined : 'audit')}>업무 기록</button>}
       </header>
+      {channel === 'BUYER' ? lineId && staged && <StageBar read={staged} onAgain={() => {
+        setStaged(staged.row && { row: staged.row })
+        setReads((n) => n + 1)
+      }} />
+        : prNo ? <RequestStage key={prNo} prNo={prNo} before={status === 'REGISTERED' ? drafting : undefined} changes={reads + alerted} onSignedOut={onSignedOut} />
+          : !summary?.prNos.length && drafting && <StageBar read={drafting} onAgain={() => void showDraft(newest!)} />}
       {lineId && prNo && panel === 'usage' && <UsagePanel prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); meter.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'hold' && <HoldPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); holder.current?.focus() }} onSignedOut={onSignedOut} />}
       {lineId && prNo && panel === 'audit' && <AuditPanel me={me} prNo={prNo} lineId={lineId} changes={reads + alerted + held} onClose={() => { setPanel(undefined); recorder.current?.focus() }} onSignedOut={onSignedOut} />}
       <div className="thread" ref={thread} onScroll={watch}>
         <div className={`col${fresh ? ' home' : ''}`} aria-busy={phase === 'loading' || phase === 'working'}>
           {fresh && <FirstScreen empNo={me.empNo} name={me.displayName} onAsk={askFrom} onSignedOut={onSignedOut} />}
-          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onSignedOut={onSignedOut} /></div>}
+          {lineId && <div className="msg-ai"><span className="ai-mark" aria-hidden="true" /><RecommendCard key={lineId} empNo={me.empNo} lineId={lineId} changes={reads + alerted + held} readOnly={phase === 'closed'} panel={panel} onPanel={setPanel} onStay={() => { stick.current = false }} onLine={(read) => setStaged((old) => read instanceof Error ? missedStage(old, (read as ApiError).code) : { row: ofLine(read) })} onSignedOut={onSignedOut} /></div>}
           {lines.map((l) => l.from === 'user'
             ? <Fragment key={l.id}><div className="msg-user enter"><span className="sr">나: </span>{l.text}</div>{l.note && <p className="note">{l.note}</p>}</Fragment>
             : <div key={l.id} className={`msg-ai${phase === 'working' && l === lines.at(-1) ? ' working' : ''}`}><span className="ai-mark" aria-hidden="true" /><div>{piecesOf(l.text, l.asked).map(({ text, targets }, i) => <Fragment key={i}>{(text || !i) && <p>{!i && <span className="sr">벤핏: </span>}{text}</p>}{targets && targetCard(targets, l !== lastAsked)}</Fragment>)}{l.note && <p className="note">{l.note}</p>}{l.consent && <ConsentCard conversationId={id.current!} asked={l.consent} answered={answers[l.consent.turnId]} onAnswered={(a) => onAnswered(l.consent!.turnId, a)} stale={l !== lastConsent} locked={locked} onRefused={() => { for (const d of lastDraftOf.keys()) void showDraft(d) }} onSaving={setSaving} onSignedOut={onSignedOut} />}{/* 지금 할 일인 품목 고르기가 맨 아래에 보이게 초안을 위에 둠 */}{l.drafts?.map((d) => lastDraftOf.get(d) === l && draftCard(d))}{l.choices?.map(choiceCard)}{l.holds && pressable(l.holds).map((h) => <HoldCard key={`${h.type} ${h.target} ${h.at}`} empNo={me.empNo} action={h} newer={lastHold.get(h.target) === h ? undefined : lastHold.get(h.target)} onSignedOut={onSignedOut} />)}{l.holds && pressable(l.holds) !== l.holds && <p className="note">품목이 여러 개예요. 어느 품목인지 하나씩 말씀해 주시면 버튼을 보여 드릴게요.</p>}</div></div>)}

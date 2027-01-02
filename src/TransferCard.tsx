@@ -12,7 +12,7 @@ import { addableOf, keptOut, openOf, receiptOf, recheckedOf, resentOf, resolutio
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
 type Done = { said?: string; error?: string; unread?: string } | void
 // 품목마다 처리하는 중인 요청. 그사이 카드가 새로 나와도 끝난 뒤에 읽어 옛 목록을 승인하지 않게 함
-const running = new Map<string, { what: string; done: Promise<Done> }>()
+export const running = new Map<string, { what: string; done: Promise<Done> }>()
 const nameOf = (r: Receipt) => r.vendorName ?? '업체명 없음'
 
 const LOADING = 'ERP 접수 결과를 불러오고 있어요.'
@@ -53,6 +53,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         setSaid(ended?.said)
         setError(ended?.error)
         setBusy(undefined)
+        if (ended) onGone() // 전송이 끝나면 진행 단계가 바뀜
       }, (e: ApiError) => {
         if (signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
@@ -110,6 +111,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
       const now = await api<Transfer>('GET', path)
       setList((old) => old!.map((t) => t.draftId === draftId ? now : t))
       setStale(false)
+      onGone()
       if (!failed) text ??= recheckedOf(now)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()

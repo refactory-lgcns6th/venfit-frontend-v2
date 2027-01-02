@@ -239,7 +239,7 @@ export function CompareCard({ empNo, lineId, rfq, sync, frozen, held, isHeld, ma
         else if (code === 'NOT_FOUND') again(found.assumedOrderDate, why)
         else return false
         return true
-      }} onSending={setSending} onSelected={(text) => {
+      }} onSending={(now) => { setSending(now); if (now) setSaid(undefined) /* 앞서 선정하지 못한 까닭이 남지 않게 함 */ }} onSelected={(text) => {
         onGone() // 위의 표와 진행 상태도 바뀜
         if (!box.current) return // 그사이 카드가 사라짐
         lock('ALREADY_SELECTED')

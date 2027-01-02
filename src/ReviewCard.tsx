@@ -68,6 +68,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
     box.current!.focus() // 선정하면 이 카드가 새로 나옴
   }, [])
   useEffect(() => { // 비교표가 바뀌면 앞 순위만 지움. 카드를 새로 그리면 쓰던 이유가 끊김
+    if (locked) return // 선정이 끝났으면 협상이 끝난 것을 늦게 알아도 결과는 그대로임
     setReview(undefined)
     setError(undefined)
     if (!missing || !ready) setAsks(false) // 견적이 다 들어왔으면 이유가 필요 없고, 유효한 견적이 없으면 쓸 칸이 없음

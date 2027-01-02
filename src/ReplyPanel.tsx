@@ -18,6 +18,10 @@ type Props = {
   onSignedOut: () => void
 }
 
+// 답변했다고 표시하는 중이거나 방금 표시한 업체. 패널이나 카드를 새로 열어도 결과를 이어 봄. 실패하면 오류를 줌
+// shortcut: 표시한 뒤 10초 동안 시작했거나 끝난 조회에서는 새 질문도 답한 것으로 보임, 질문에 번호가 생기면 번호로 비교함
+export const marks = new Map<string, Promise<ApiError | undefined>>()
+
 // U-059
 export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readOnly, changes, onAnswered, onGone, onClose, onSignedOut }: Props) {
   const [replies, setReplies] = useState<Reply[]>()
@@ -62,20 +66,28 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
   }
 
   // U-134. 다시 눌러도 결과가 같음
-  const complete = async () => {
+  const complete = () => {
     top.current!.focus({ preventScroll: true })
-    setAnswer({ saving: true })
-    try {
-      await api('POST', `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/buyer-reply/complete`, { body: {} })
-      setAnswer({ done: true })
-      onAnswered()
-    } catch (e) {
-      const { code, message } = e as ApiError
-      if (code === 'AUTH_REQUIRED') return onSignedOut()
-      setAnswer(code === 'NOT_FOUND' ? {} : { error: message })
-      if (goneOf(e as ApiError, '')) reread() // 회신도 볼 수 없게 됐는지 확인함
-    }
+    marks.set(rfqVendorId, api('POST', `/rfq-vendors/${encodeURIComponent(rfqVendorId)}/buyer-reply/complete`, { body: {} }).then(
+      () => { setTimeout(() => marks.delete(rfqVendorId), 10_000); return undefined },
+      (e: ApiError) => { marks.delete(rfqVendorId); return e },
+    ))
+    void follow()
   }
+  const follow = async () => {
+    const mark = marks.get(rfqVendorId)
+    if (!mark) return
+    setAnswer({ saving: true })
+    const e = await mark
+    if (!e) {
+      setAnswer({ done: true })
+      return onAnswered()
+    }
+    if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+    setAnswer(e.code === 'NOT_FOUND' ? {} : { error: e.message })
+    if (goneOf(e, '')) reread() // 회신도 볼 수 없게 됐는지 확인함
+  }
+  useEffect(() => void follow(), [])
 
   return (
     <Panel title="업체 회신" onClose={onClose}>
@@ -90,7 +102,7 @@ export function ReplyPanel({ rfqId, rfqVendorId, name, needsReply, unsure, readO
         {replies && unsure && <p>아직 확인하지 못한 회신이 있을 수 있어요. 확인할 때까지 미회신으로 처리하지 않고 독촉 메일도 보내지 않아요.</p>}
         {replies?.length === 0 && !unsure && state !== 'failed' && <p className="muted">아직 받은 회신이 없어요.</p>}
       </div>
-      {needsReply && !readOnly && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={() => void complete()}>답변했어요</button>}
+      {needsReply && !readOnly && replies && <button type="button" className="btn btn-sec" disabled={answer.saving} onClick={complete}>답변했어요</button>}
       {state === 'failed' && (!gone || gone.again) && <button type="button" className="btn btn-sec" ref={again} onClick={reread}>다시 확인</button>}
       {!!replies?.length && <ul className="evs">{replies.map((r) => <ReplyItem key={r.mailMessageId} reply={r} onGone={reread} onSignedOut={onSignedOut} />)}</ul>}
     </Panel>

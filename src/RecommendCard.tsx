@@ -5,6 +5,7 @@ import { CompareCard } from './CompareCard'
 import { ConditionSection } from './ConditionSection'
 import { EvidencePanel } from './EvidencePanel'
 import { broken, choosable, closedOf, DIG, DIG_LIMIT, DIG_NOTE, diggable, digRefusedOf, excludedOf, findingOf, judgedOf, needsAck, refusedOf, renewed, RERUN, rerunnable, rerunRefusedOf, shownOf, specOf, stateOf, usedUp, WORK, type Run, type Vendor } from './recommend'
+import { marks } from './ReplyPanel'
 import { rejectedOf, repliedTo, underway, written, type Rfq } from './rfq'
 import { RfqCard } from './RfqCard'
 import { forget, RfqForm } from './RfqForm'
@@ -56,7 +57,6 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   const formId = useId()
   const [closed, setClosed] = useState<string>() // ERP에서 삭제돼 끝난 품목의 사유와 시각
   const edits = useRef(0) // 고르거나 재확인하기 전에 시작한 조회가 옛 값으로 되돌리지 않게 함
-  const answered = useRef<string[]>([]) // 답변했다고 표시한 업체. 그 전에 시작한 조회가 늦게 와도 되돌리지 않게 함
   const box = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement>(null) // 패널을 닫으면 돌아갈 버튼
   const inside = useRef(false) // 다시 읽은 결과나 실패를 그리기 전에 초점이 카드 안에 있었음
@@ -65,7 +65,6 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
   useEffect(() => {
     const stop = new AbortController()
     let before = 0
-    const from = answered.current.length
     setReading(true)
     const look = () => { inside.current = !!box.current?.contains(document.activeElement) || !!document.activeElement?.closest('.panel, .cards') }
     const ready = Promise.resolve(queues.get(lineId))
@@ -107,7 +106,8 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         look()
         setClosed(closedOf(line))
         setHolding({ on: onHold && !line.closedReason })
-        setRfq(answered.current.slice(from).reduce(repliedTo, rfq))
+        setRfq(rfq)
+        for (const { rfqVendorId: id } of rfq?.vendors ?? []) void marks.get(id)?.then((e) => { if (!e && !stop.signal.aborted) setRfq((now) => repliedTo(now, id)) }) // 늦은 조회가 표시를 되돌리지 않게 함
         setRfqFailed(false)
       },
       (e: ApiError) => {
@@ -387,7 +387,7 @@ export function RecommendCard({ empNo, lineId, changes, readOnly, panel, onPanel
         </div>
       )}
     </Card>
-    <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onAnswered={(id) => { answered.current.push(id); setRfq((now) => repliedTo(now, id)) }} onSignedOut={onSignedOut} />
+    <RfqCard empNo={empNo} rfqId={rfq?.rfqId} vendors={sent.filter((v) => !drafting.includes(v.vendorId))} changes={changes} readOnly={readOnly} closed={closed} panel={panel} onPanel={onPanel} onStay={onStay} onSent={reload} onAnswered={(id) => setRfq((now) => repliedTo(now, id))} onSignedOut={onSignedOut} />
     {comparing > 0 && !hidden && <CompareCard key={comparing} lineId={lineId} reason={reason} onReason={setReason} frozen={readOnly || !!closed} held={!!held} panel={panel} onPanel={onPanel} onStay={onStay} onGone={reload} onSignedOut={onSignedOut} />}
     </div>
   )

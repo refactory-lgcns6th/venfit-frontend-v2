@@ -206,7 +206,7 @@ export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onP
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
     {found && (
-      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onRefused={(code, why) => {
+      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} held={held} selected={selected} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} missing={found.rows.some((r) => !r.quoteId)} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onRefused={(code, why) => {
         if (FROZEN[code]) {
           hold()
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음

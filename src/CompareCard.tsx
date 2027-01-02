@@ -12,6 +12,8 @@ import { useDownload } from './useDownload'
 type Props = {
   lineId: string
   frozen: boolean // 새로 계산할 수 없는 업무
+  reason: string // 최종 검토를 먼저 진행하는 이유
+  onReason: (text: string) => void
   panel?: string
   onPanel: (key?: string) => void
   onStay: () => void
@@ -22,7 +24,7 @@ type Props = {
 const FROZEN: Record<string, string> = { ALREADY_SELECTED: '업체를 이미 선정해', LINE_CLOSED: '끝난 업무라' }
 
 // U-072. 견적과 가정 발주일이 그대로면 서버가 새로 만들지 않고 앞서 만든 비교표를 돌려줌
-export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
+export function CompareCard({ lineId, frozen, reason, onReason, panel, onPanel, onStay, onGone, onSignedOut }: Props) {
   const [found, setFound] = useState<Comparison | null>() // null이면 만든 비교표가 없음
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [error, setError] = useState<string>()
@@ -32,7 +34,6 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
   const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
   const [said, setSaid] = useState<string>() // 비교표를 다시 계산한 까닭
-  const [reason, setReason] = useState('') // 최종 검토를 먼저 진행하는 이유. 비교표가 바뀌어도 남음
   const file = useDownload(onSignedOut) // 다른 업체의 패널로 바꿔도 앞서 누른 결과를 알림
   const box = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement>(null)
@@ -202,7 +203,7 @@ export function CompareCard({ lineId, frozen, panel, onPanel, onStay, onGone, on
       {found && shown && <QuotePanel key={shown.rfqVendorId} row={shown} uom={found.basisUom} today={today} quote={quotes?.[shown.quoteId!]} file={file} onClose={() => { onPanel(); opener.current?.focus({ preventScroll: true }) }} />}
     </Card>
     {found && (
-      <ReviewCard key={`${found.quoteComparisonId} ${!!locked}`} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={setReason} onStay={onStay} onRefused={(code) => {
+      <ReviewCard key={locked ? found.quoteComparisonId : 'open'} lineId={lineId} comparisonId={found.quoteComparisonId} locked={!!locked} ready={found.rows.some((r) => r.inclusion === 'INCLUDED')} waiting={state === 'loading'} why={said} reason={reason} onReason={onReason} onStay={onStay} onRefused={(code) => {
         if (FROZEN[code]) {
           hold()
           lock(code) // 조건이 같으면 서버가 비교표는 그대로 돌려주므로 다시 요청하지 않음

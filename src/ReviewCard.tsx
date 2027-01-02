@@ -52,6 +52,11 @@ export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, why, 
     return () => stop.abort()
   }, [path, locked, tries])
 
+  useEffect(() => { // 비교표가 바뀌면 앞 순위만 지움. 카드를 새로 그리면 쓰던 이유가 끊김
+    setReview(undefined)
+    setError(undefined)
+  }, [comparisonId])
+
   useEffect(() => () => making.current?.abort(), [waiting]) // 비교표를 다시 계산하거나 카드가 사라지면 앞선 요청의 결과를 쓰지 않음
 
   const make = async () => {

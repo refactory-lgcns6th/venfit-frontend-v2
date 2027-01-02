@@ -20,7 +20,7 @@ const List = ({ rows }: { rows: Row[] }) => {
 }
 
 // U-047. 근거를 불러오지 못해도 업체 정보는 볼 수 있게 따로 불러옴
-export function VendorDetail({ vendorId, onSignedOut }: { vendorId: number; onSignedOut: () => void }) {
+export function VendorDetail({ vendorId, onFound, onSignedOut }: { vendorId: number; onFound?: () => void; onSignedOut: () => void }) {
   const [found, setFound] = useState<VendorInfo>()
   const [failed, setFailed] = useState<Gone>()
   const [tries, setTries] = useState(0)
@@ -30,7 +30,7 @@ export function VendorDetail({ vendorId, onSignedOut }: { vendorId: number; onSi
   useEffect(() => {
     const stop = new AbortController()
     setFailed(undefined)
-    api<VendorInfo>('GET', `/vendors/${vendorId}`, { signal: stop.signal }).then(setFound, (e: ApiError) => {
+    api<VendorInfo>('GET', `/vendors/${vendorId}`, { signal: stop.signal }).then((info) => { setFound(info); onFound?.() }, (e: ApiError) => {
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       setFailed(e.code === 'NOT_FOUND' ? { text: '벤핏에 등록된 업체 정보가 없어요.' } : goneOf(e, '업체 정보를') ?? { text: '업체 정보를 불러오지 못했어요.', again: true })

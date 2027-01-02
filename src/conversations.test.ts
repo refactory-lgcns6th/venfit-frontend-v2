@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isDone, linkOf, merge, newRow, noteOf, paramsOf, onlyPrOf, prOf, refreshed, titleOf, type ConversationSummary } from './conversations.ts'
+import { isDone, linkNote, linkOf, merge, newRow, noteOf, paramsOf, onlyPrOf, prOf, refreshed, titleOf, type ConversationSummary } from './conversations.ts'
 
 const c = (o: Partial<ConversationSummary>): ConversationSummary =>
   ({ conversationId: 'a', lastActiveAt: '2026-12-27T00:00:00Z', isReadOnly: false, linkStatus: 'BEFORE_REGISTRATION', prNos: [], items: [], hasActiveWork: false, ...o })
@@ -65,4 +65,12 @@ test('찾는 중에 다시 받으면 보이는 행의 내용만 바꿈', () => {
 test('구매요청 하나와 이어진 대화일 때만 PR 번호를 하나로 봄', () => {
   assert.equal(onlyPrOf(c({ linkStatus: 'LINKED', prNos: ['PR-1'] })), 'PR-1')
   for (const other of [c({ linkStatus: 'LINKED', prNos: ['PR-1', 'PR-2'] }), c({ linkStatus: 'UNVERIFIED', prNos: ['PR-1'] }), c({}), null, undefined]) assert.equal(onlyPrOf(other), undefined)
+})
+
+test('구매요청 하나와 이어지지 않은 까닭을 알림', () => {
+  const one = c({ prNos: ['PR-1'], linkStatus: 'LINKED' })
+  assert.deepEqual([linkNote(one, true), linkNote(one, false), linkNote(c({}), false)], [undefined, undefined, undefined])
+  assert.match(linkNote(c({ ...one, linkStatus: 'UNVERIFIED' }), true)!, /^이어진 구매요청을 확인하지 못해 .+ 열 수 없어요/)
+  assert.match(linkNote(c({ ...one, prNos: ['PR-1', 'PR-2'] }), true)!, /^구매요청이 여러 건이라/)
+  assert.equal(linkNote(c({ linkStatus: 'UNVERIFIED' }), false), '이어진 구매요청을 확인하지 못했어요.')
 })

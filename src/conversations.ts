@@ -16,6 +16,10 @@ export const titleOf = (c: ConversationSummary) => more(c.items.map((i) => i.ite
 export const prOf = (c: ConversationSummary) => more(c.prNos, '건')
 // 구매요청 하나와 이어진 대화일 때만 있음
 export const onlyPrOf = (c?: ConversationSummary | null) => c?.linkStatus === 'LINKED' && c.prNos.length === 1 ? c.prNos[0] : undefined
+// 대화 제목 줄에 알리는 말(U-003). 품목 없이 시작한 담당자의 대화는 이을 구매요청이 없는 것이 정상이라 부르지 않음
+export const linkNote = (c: ConversationSummary, ofLine: boolean) =>
+  ofLine && !onlyPrOf(c) ? `${c.prNos.length > 1 ? '구매요청이 여러 건이라' : '이어진 구매요청을 확인하지 못해'} 사용량, 보류, 기록을 열 수 없어요.`
+    : c.linkStatus === 'UNVERIFIED' ? '이어진 구매요청을 확인하지 못했어요.' : undefined
 export const linkOf = (c: ConversationSummary) => !c.prNos.length || c.linkStatus === 'UNVERIFIED' ? LINK[c.linkStatus] : undefined
 
 // 업무가 모두 끝났거나 더 쓸 수 없는 대화. 아직 등록하지 않은 대화는 진행 중으로 봄

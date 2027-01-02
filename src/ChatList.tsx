@@ -10,7 +10,7 @@ type Props = {
   currentId?: string
   createdId?: string // 방금 만든 대화. 다시 조회하지 않고 목록에 바로 넣음
   turns: number // 답변이 끝나거나 끊길 때마다 늘어남
-  onInfo: (conversationId: string, info: ConversationSummary | null) => void // 보고 있는 대화의 정보. null이면 찾지 못함
+  onInfo: (conversationId: string, info: ConversationSummary | string) => void // 보고 있는 대화의 정보. 글이면 알지 못하는 까닭
   onOpen: (conversationId: string) => void
   onSignedOut: () => void
 }
@@ -104,12 +104,12 @@ export function ChatList({ currentId, createdId, turns, onInfo, onOpen, onSigned
     apiPage<ConversationSummary>('/chat/sessions?limit=100', { signal: stop.signal }).then(
       ({ items }) => {
         told.current = currentId
-        onInfo(currentId, items.find((c) => c.conversationId === currentId) ?? null)
+        onInfo(currentId, items.find((c) => c.conversationId === currentId) ?? '목록에서 이 대화를 찾지 못했어요. 대화 찾기에서 품목명이나 PR 번호로 찾아 주세요.')
       },
       (e: ApiError) => {
         if (stop.signal.aborted) return
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-        onInfo(currentId, null)
+        onInfo(currentId, '대화 정보를 불러오지 못했어요. 새로 고침해 주세요.')
       },
     )
     return () => stop.abort()

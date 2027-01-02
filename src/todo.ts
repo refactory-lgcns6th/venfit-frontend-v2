@@ -10,7 +10,7 @@ export type PurchaseRequest = { erpPrNo: string; lines: { purchaseRequestLineId:
 export type MyRequest = { purchaseRequestId: string; erpPrNo: string; registeredAt: string; itemNames: string[]; stage: string | null; onHold: boolean; deletedAt?: string; asOf: string }
 
 // 화면에 보일 한 줄. ask가 없으면 누를 수 없음
-export type Item = { title: string; pr?: string; sub: string; action: string; ask?: string }
+export type Item = { title: string; pr?: string; sub: string; action: string; ask?: string; request?: string /* 상세를 열 구매요청 */ }
 
 // 종류마다 [상태, 누를 말, 벤핏에게 물을 말]. 보여 달라고만 하고 승인이나 발송은 시키지 않음
 const TYPES: Record<string, [string, string, string]> = {
@@ -44,6 +44,7 @@ export function taskItem(t: Row, pr: PurchaseRequest | null | undefined, now = n
     sub: join(title && label, t.dueAt && `기한 ${whenOf(t.dueAt, now)}${t.group === 'OVERDUE' ? ' 지남' : ''}`, t.onHold && '보류 중', !(pr && item) && (pr === undefined ? '구매요청 정보를 불러오는 중' : '구매요청 정보를 불러오지 못함')),
     action,
     ask: pr && item ? [pr.erpPrNo, item, t.vendorName, ask].filter(Boolean).join(' ') : undefined,
+    request: pr ? t.purchaseRequestId : undefined,
   }
 }
 

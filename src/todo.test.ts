@@ -15,7 +15,7 @@ test('기한이 급한 묶음부터 늘어놓고, 빠진 묶음은 건너뜀', (
 })
 
 test('해당 품목의 이름으로 묻는 문장을 만듦', () => {
-  assert.deepEqual(taskItem(row, pr, now), { title: '베어링 · 한빛정밀', pr: 'PR-1', sub: '업체 회신 도착', action: '회신 보기', ask: 'PR-1 베어링 한빛정밀 회신을 보여 주세요' })
+  assert.deepEqual(taskItem(row, pr, now), { title: '베어링 · 한빛정밀', pr: 'PR-1', sub: '업체 회신 도착', action: '회신 보기', ask: 'PR-1 베어링 한빛정밀 회신을 보여 주세요', request: row.purchaseRequestId })
   assert.equal(taskItem({ ...row, ...whole }, pr, now).title, '볼트 외 1개')
   assert.equal(taskItem({ ...row, type: 'NEW_KIND' }, pr, now).sub, '확인할 일')
 })

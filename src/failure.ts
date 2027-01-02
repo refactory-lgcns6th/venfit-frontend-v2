@@ -19,9 +19,10 @@ export function afterLoad({ isReadOnly, readOnlyReason, resumable, messages }: P
 }
 
 // 이어쓰기(U-005)가 실패한 뒤. 앞선 요청이 됐는데 응답만 못 받았을 수도 있어, 이어 쓸 수 없다고 하면 대화를 다시 확인하게 함
-export const afterResumeError = ({ code, message }: Failure): { text: string; again?: 'reload' | 'resume' } =>
+export const afterResumeError = ({ code, message }: Failure): { text: string; again?: 'reload' | 'resume'; closed?: true } =>
   code === 'NOT_RESUMABLE' ? { text: '이미 이어졌거나 끝난 업무라 이어쓰기를 하지 못했어요. 대화를 다시 불러와 확인해 주세요.', again: 'reload' }
-    : { text: message, again: code === 'FORBIDDEN' ? undefined : 'resume' }
+    : ['NOT_FOUND', 'RETENTION_EXPIRED'].includes(code) ? { text: afterLoadError({ code, message }).text, closed: true } // 이제 볼 수 없는 대화
+      : { text: message, again: code === 'FORBIDDEN' ? undefined : 'resume' }
 
 // error가 없으면 서버가 받은 뒤 답변 도중에 끊긴 것. 다시 보내지 않고 대화를 다시 불러옴
 export function afterSendError(error?: Failure): After {

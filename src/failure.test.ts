@@ -34,8 +34,9 @@ test('이어 쓸 수 있는 대화에만 이어쓰기를 두고, 답변이 없�
   assert.equal(at('USER', true, true, '서버가 준 이유')!.text, '서버가 준 이유')
 })
 
-test('이어 쓸 수 없다고 하면 대화를 다시 확인하고, 권한이 없으면 다시 시도하지 않음', () => {
+test('이어 쓸 수 없다고 하면 대화를 다시 확인하고, 볼 수 없거나 권한이 없으면 다시 시도하지 않음', () => {
   assert.equal(afterResumeError(error('NOT_RESUMABLE')).again, 'reload')
   assert.deepEqual(afterResumeError(error('FORBIDDEN')), { text: '오류 문구', again: undefined })
+  for (const code of ['NOT_FOUND', 'RETENTION_EXPIRED']) assert.deepEqual(afterResumeError(error(code)), { text: afterLoadError(error(code)).text, closed: true }, code)
   for (const code of ['NETWORK', 'UNKNOWN', 'NETWORK_NOT_ALLOWED', 'POLICY_UNAVAILABLE']) assert.deepEqual(afterResumeError(error(code)), { text: '오류 문구', again: 'resume' }, code)
 })

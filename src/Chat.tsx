@@ -178,17 +178,20 @@ export function Chat({ me, channel, conversationId, summary, outcomes, answers, 
     if (before === 'idle') setPhase('loading')
     setFailure({ text: '하던 업무를 확인하고 있어요.', calm: true, info: true })
     try {
-      await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {}, signal })
+      await api('POST', `/chat/sessions/${encodeURIComponent(id.current!)}/resume`, { body: {} }) // 떠나도 끊지 않음. 끝난 뒤에 목록을 새로 받아야 함
+      if (signal.aborted) return
       setPhase('idle')
       setFailure({ text: '하던 업무를 이어 갈 수 있어요. 필요한 내용을 말씀해 주세요.', calm: true, info: true })
-      onTurnEnd() // 왼쪽 목록의 읽기 전용 표시가 바뀜
     } catch (error) {
       if (signal.aborted) return
       const e = error as ApiError
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
-      const { text, again } = afterResumeError(e)
-      setPhase(before)
+      const { text, again, closed } = afterResumeError(e)
+      if (closed && document.activeElement?.closest('.composer')) thread.current!.closest('main')!.querySelector<HTMLElement>('.top')!.focus() // 입력창이 사라짐
+      setPhase(closed ? 'closed' : before)
       setFailure({ text, info: true, actions: again && [again === 'reload' ? reload : { label: '다시 시도', run: () => void resume(before) }] })
+    } finally {
+      onTurnEnd() // 응답을 못 받았거나 다른 대화로 옮겼어도 이어졌을 수 있어 왼쪽 목록을 새로 받음
     }
     setReads((n) => n + 1) // 이어졌거나 볼 수 없게 됐으면 카드도 다시 확인함
   }

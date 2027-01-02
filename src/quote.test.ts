@@ -152,4 +152,5 @@ test('납기일과 납기 일수 가운데 하나를 확인했으면 비워 둔 
   assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', fieldStatus: { deliveryDate: unsure } }), [])
   assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', fieldStatus: { leadTimeDays: unsure } }), ['leadTimeDays']) // 적혀 있지만 확인되지 않음
   assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 0, leadTimeBasis: 'CALENDAR_DAYS', fieldStatus: { leadTimeDays: unsure } }), ['leadTimeDays']) // 당일 납품
+  assert.deepEqual(names({ deliveryDate: null, leadTimeDays: 0, leadTimeBasis: 'CALENDAR_DAYS', fieldStatus: { deliveryDate: unsure } }), [])
 })

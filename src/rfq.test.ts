@@ -90,10 +90,12 @@ test('재문의 초안을 쓰는 중인지, 다 썼는지, 아직 나오지 않�
   assert.match(paused.text, /재개하면/)
   assert.equal(paused.again, true)
   assert.deepEqual(askNoteOf({ running: true, held: false, stuck: { text: '모름', recheck: true } }), { text: '모름', error: true, again: true })
+  assert.equal(askNoteOf({ running: true, held: false, stuck: { text: '멈춤', paused: true, recheck: true } })!.text, '멈춤') // 보류한 것을 아직 모름
   assert.deepEqual(askNoteOf({ ...off, stuck: { text: '거절', refused: true } }), { text: '거절', error: true, again: undefined })
   assert.equal(askNoteOf(off, now('a1')), undefined)
   assert.match(askNoteOf({ ...off, made }, now('a1'))!.text, /만들었어요/)
   assert.equal(askNoteOf({ ...off, made }, now('a1', false)), undefined) // 보낸 뒤에는 말하지 않음
+  assert.match(askNoteOf({ ...off, made }, now('a0'))!.text, /만들었어요/) // 보내지 못한 초안을 고쳐 씀
   for (const late of [undefined, now('a0', false)]) assert.equal(askNoteOf({ ...off, made }, late)!.again, true) // 앞서 보낸 메일만 보임
 })
 

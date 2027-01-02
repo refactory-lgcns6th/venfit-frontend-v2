@@ -94,11 +94,11 @@ export const askRefusedOf = (e: Refused) => refusal(ASK_REFUSED, e)
 
 export type Ask = { rfqVendorId: string; before?: string; seen?: true } // before는 요청할 때 이미 보낸 재문의 메일. 초안을 쓴 뒤의 상태를 읽었으면 seen
 export type Note = { text: string; error?: true; again?: true }
-// 업체의 재문의 초안을 요청한 뒤의 안내. made는 초안을 다 쓴 요청이고 now는 조회한 마지막 메일
+// 업체의 재문의 초안을 요청한 뒤의 안내. 보내지 못한 메일은 같은 초안을 고쳐 써서 번호가 그대로임. made는 초안을 다 쓴 요청이고 now는 조회한 마지막 메일
 export function askNoteOf({ running, stuck, made, held }: { running: boolean; stuck?: Stuck; made?: Ask; held: boolean }, now?: { draftId: string; unsent: boolean }): Note | undefined {
   if (stuck && !(held && stuck.paused)) return { text: stuck.text, error: true, again: stuck.recheck }
   if (running) return { text: held ? '보류 중이에요. 재개하면 재문의 메일 초안을 써요.' : '재문의 메일 초안을 쓰고 있어요.', again: stuck?.recheck }
   if (!made) return
-  if (!now || now.draftId === made.before) return { text: '만든 재문의 초안이 아직 나오지 않았어요.', again: true }
+  if (!now || (now.draftId === made.before && !now.unsent)) return { text: '만든 재문의 초안이 아직 나오지 않았어요.', again: true }
   return now.unsent ? { text: '재문의 메일 초안을 만들었어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.' } : undefined
 }

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { apiPart, ApiError, goneOf, requestIdOf, type Gone } from './api'
 import { amount, momentOf, specsOf } from './format'
+import { holdsEnded, watchHolds } from './hold'
 import { targetsOf, type AlertDetail } from './notifications'
 import { Panel } from './Panel'
 import { closedOf, type Closed } from './recommend'
@@ -18,6 +19,7 @@ export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: 
   const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
   const [gone, setGone] = useState<Gone>()
   const [tries, setTries] = useState(0)
+  const held = useSyncExternalStore(watchHolds, holdsEnded)
   const top = useRef<HTMLDivElement>(null)
   const retry = useRef<HTMLButtonElement>(null)
   const sent = 'draftId' in detail
@@ -51,7 +53,7 @@ export function AlertPanel({ detail, changes, onClose, onSignedOut }: { detail: 
       },
     )
     return () => stop.abort()
-  }, [tries, changes])
+  }, [tries, changes, held])
 
   const { request, transfer, partial } = read ?? {}
   const { targets, missing } = targetsOf(request?.lines ?? [], sent || !request ? [] : detail.lineIds)

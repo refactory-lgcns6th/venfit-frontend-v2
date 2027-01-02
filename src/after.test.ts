@@ -24,3 +24,9 @@ test('응답을 잃으면 저장하지 않았다고 하지 않음', () => {
   assert.match(undecidedOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
   assert.match(undecidedOf({ code: 'NO_VALID_QUOTE', message: 'x' }), /저장하지 않았어요/)
 })
+
+test('바뀐 값은 항목에 맞는 단위와 이름으로 보임', () => {
+  const change = (name: string, previousValue: string | number, value: string | number) => changesOf({ prevQuoteId: 'q', changes: [{ name, previousValue, value }] })[0]
+  assert.equal(change('leadTimeBasis', 'CALENDAR_DAYS', 'BUSINESS_DAYS'), '영업일·달력일: 달력일 → 영업일')
+  assert.equal(change('moq', '1000.000', '500.000'), '최소 주문: 1,000 → 500')
+})

@@ -39,7 +39,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
     const doing = running.get(lineId)
     let ended: Done
     setBusy(doing?.what ?? LOADING)
-    setSaid(undefined)
+    if (doing) setSaid(undefined)
     Promise.resolve(doing?.done)
       .then((done) => {
         ended = done
@@ -58,8 +58,10 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         if (e.code === 'AUTH_REQUIRED') return onSignedOut()
         if (goneOf(e, '')) onGone()
         setStale(true)
-        setSaid(ended?.said)
-        if (ended) setError(ended.unread) // 다시 불러오다 또 실패하면 앞서 알린 오류를 남김
+        if (ended) { // 다시 불러오다 또 실패하면 앞서 알린 말을 남김
+          setSaid(ended.said)
+          setError(ended.unread)
+        }
         setBusy(undefined)
       })
     return () => stop.abort()

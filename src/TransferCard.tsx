@@ -137,7 +137,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
         {said && <p>{said}</p>}
-        {list && !(stale && (error || said)) && <p>{list.length ? headOf(list[0]) : 'ERP로 보낸 기록이 없어요.'}</p>}
+        {list && !stale && <p>{list.length ? headOf(list[0]) : 'ERP로 보낸 기록이 없어요.'}</p>}
       </div>
       {list?.map((t, i) => {
         const unknown = t.receipts.filter((r) => r.status === 'UNKNOWN')

@@ -2,3 +2,4 @@ const base = (size: number, width: number) => ({ width: size, height: size, view
 
 export const IconPlus = () => <svg {...base(16, 2)}><path d="M12 5v14M5 12h14" /></svg>
 export const IconSend = () => <svg {...base(17, 2.4)}><path d="M12 19V6M6 11.5L12 5.5l6 6" /></svg>
+export const IconBell = () => <svg {...base(16, 1.8)}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4" /></svg>

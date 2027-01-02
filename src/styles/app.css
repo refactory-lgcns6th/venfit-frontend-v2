@@ -100,6 +100,13 @@ a { color: inherit; text-decoration: none; }
 .side-btn { width: 100%; height: 32px; border: 0; border-radius: var(--r-md); background: none; color: var(--side-muted); font-size: 12.5px; }
 .side-btn:hover { background: var(--side-2); color: var(--side-text); }
 .side-err { margin: 0 10px; font-size: 12.5px; color: var(--side-text); }
+.mirror { margin: 0 10px 4px; font-size: 12px; color: var(--side-muted); }
+.mirror summary { width: fit-content; cursor: pointer; }
+.mirror summary span { display: block; color: var(--side-text); }
+.mirror dl { margin: 6px 0 0; }
+.mirror dl div { display: flex; justify-content: space-between; gap: 8px; }
+.mirror dt { flex: none; }
+.mirror dd { margin: 0; text-align: right; white-space: pre-line; }
 .me { display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; border-top: 1px solid var(--side-line); }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; background: #DCE2FF; color: #2A2F7A; flex: none; }
 .me b { display: block; font-size: 13.5px; font-weight: 600; color: #fff; }

@@ -17,9 +17,20 @@ export type Notification = { notificationId: string; kind: string; message: stri
 
 export const titleOf = (n: Notification) => KINDS[n.kind] ?? '알림'
 
-// 여러 품목의 신규 구매요청은 대화 하나로 열지 않음(U-031)
-// shortcut: 대화 찾기로 안내함. 구매요청 상세(U-021) 화면이 생기면 그 화면을 엶
-export const isMany = ({ kind, targetRef }: Notification) => kind === 'NEW_PR' && (targetRef?.purchaseRequestLineIds?.length ?? 0) > 1
+// 대화 대신 여는 것. 구매요청 상세(U-021)나 ERP 전송 결과(U-097)
+export type AlertDetail = { requestId: string; lineIds: string[] } | { draftId: string; prNo: string }
+
+// 여러 품목의 신규 구매요청은 대화를 찾지 않고 상세를 엶(U-031)
+export function manyOf({ kind, purchaseRequestId, targetRef }: Notification): AlertDetail | undefined {
+  const lineIds = targetRef?.purchaseRequestLineIds ?? []
+  return kind === 'NEW_PR' && purchaseRequestId && lineIds.length > 1 ? { requestId: purchaseRequestId, lineIds } : undefined
+}
+
+// 이름이 같은 품목이 있어 행 ID로 구분함. 조회되지 않은 행은 삭제됐는지 알 수 없어 수만 셈
+export function targetsOf(lines: { purchaseRequestLineId: string }[], ids: string[]) {
+  const targets = new Set(ids)
+  return { targets, missing: [...targets].filter((id) => !lines.some((l) => l.purchaseRequestLineId === id)).length }
+}
 
 // 품목마다 대화가 따로 있어, 알림이 한 품목을 가리키면 그 품목의 대화만 찾음(U-003)
 export const lineOf = ({ targetRef }: Pick<Notification, 'targetRef'>) => targetRef?.purchaseRequestLineIds?.length === 1 ? targetRef.purchaseRequestLineIds[0] : undefined
@@ -37,12 +48,11 @@ export function ownOf<T>(items: T[], reads: PromiseSettledResult<Pick<Conversati
   return own.length === 1 ? own[0] : undefined
 }
 
-// 열 대화나, 열지 못한 이유. page가 없으면 여러 품목의 신규 구매요청이라 찾지 않은 것
-export function resultOf(prNo: string, lineId?: string, page?: { items: { conversationId: string }[]; partial: boolean }, reads: Parameters<typeof ownOf>[1] = []): { open: string } | { note: string } {
-  if (!page) return { note: `${prNo}에 품목이 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` }
-  const { items, partial } = page
+// 열 대화나, 열지 못한 이유. 대화가 여러 개여도 전송(draftId)은 하나로 정해져 있어 그 결과를 엶
+export function resultOf(prNo: string, lineId: string | undefined, { items, partial }: { items: { conversationId: string }[]; partial: boolean }, reads: Parameters<typeof ownOf>[1] = [], draftId?: string): { open: string } | { detail: AlertDetail } | { note: string } {
   if (partial) return { note: `${prNo} 대화를 일부 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.` } // 하나만 왔어도 다른 대화가 더 있을 수 있음
   const found = items.length > 1 ? lineId && ownOf(items, reads, lineId) : items[0]
+  if (!found && items.length && draftId) return { detail: { draftId, prNo } }
   return found ? { open: found.conversationId } : { note: items.length ? `${prNo} 대화가 여러 개예요. 대화 찾기에서 PR 번호로 골라 주세요.` : `${prNo} 대화를 찾지 못했어요.` }
 }
 

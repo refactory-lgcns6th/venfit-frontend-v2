@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cursorAfter, isMany, lineOf, merge, noteOf, ownOf, resultOf, searchOf, stack, titleOf, type Notification } from './notifications.ts'
+import { cursorAfter, lineOf, manyOf, merge, noteOf, ownOf, resultOf, searchOf, stack, targetsOf, titleOf, type Notification } from './notifications.ts'
 
 const n = (o: Partial<Notification>): Notification => ({ notificationId: 'a', kind: 'NEW_PR', message: '', createdAt: '2026-12-27T00:00:00Z', ...o })
 
@@ -33,10 +33,18 @@ test('새 알림은 뒤에 붙고, 누르려는 동안에는 있던 것을 밀�
   assert.equal(ids(stack([a, b], [d, c], true)), 'abc')
 })
 
-test('여러 품목의 신규 구매요청만 대화 하나로 열지 않음', () => {
-  const targetRef = { purchaseRequestLineIds: ['l1', 'l2'] }
-  assert.equal(isMany(n({ targetRef })), true)
-  for (const other of [{ targetRef: { purchaseRequestLineIds: ['l1'] } }, { targetRef: null }, { targetRef, kind: 'HUMAN_REVIEW' }]) assert.equal(isMany(n(other)), false)
+test('여러 품목의 신규 구매요청만 대화를 찾지 않고 상세를 엶', () => {
+  const alert = { purchaseRequestId: 'p', targetRef: { purchaseRequestLineIds: ['l1', 'l2'] } }
+  assert.deepEqual(manyOf(n(alert)), { requestId: 'p', lineIds: ['l1', 'l2'] })
+  for (const other of [{ targetRef: { purchaseRequestLineIds: ['l1'] } }, { targetRef: null }, { purchaseRequestId: undefined }, { kind: 'PR_REGISTERED' }, { kind: 'HUMAN_REVIEW' }]) assert.equal(manyOf(n({ ...alert, ...other })), undefined)
+})
+
+test('알림 대상은 행 ID로 구분하고 조회되지 않은 행은 한 번만 셈', () => {
+  const lines = ['a', 'b', 'c'].map((purchaseRequestLineId) => ({ purchaseRequestLineId, itemName: '볼트' }))
+  const { targets, missing } = targetsOf(lines, ['b', 'c', 'd', 'd'])
+  assert.deepEqual(lines.map((l) => targets.has(l.purchaseRequestLineId)), [false, true, true])
+  assert.equal(missing, 1)
+  assert.equal(targetsOf(lines, []).missing, 0)
 })
 
 test('알림이 한 품목을 가리킬 때만 그 품목의 대화를 찾음', () => {
@@ -66,12 +74,18 @@ test('알림 없음, 일부 실패, 전체 실패를 나눠 안내함', () => {
 test('찾은 대화가 하나로 정해질 때만 열고, 아니면 이유를 나눠 안내함', () => {
   const page = (ids: string[], partial = false) => ({ items: ids.map((conversationId) => ({ conversationId })), partial })
   const read = (id: string) => ({ status: 'fulfilled' as const, value: { currentStatus: [{ purchaseRequestLineId: id }] } })
-  const note = (...args: Parameters<typeof resultOf>) => { const r = resultOf(...args); return 'note' in r ? r.note : `열림 ${r.open}` }
+  const note = (...args: Parameters<typeof resultOf>) => { const r = resultOf(...args); return 'note' in r ? r.note : JSON.stringify(r) }
   assert.deepEqual(resultOf('PR-1', 'l1', page(['a'])), { open: 'a' })
   assert.deepEqual(resultOf('PR-1', 'l2', page(['a', 'b']), [read('l1'), read('l2')]), { open: 'b' })
-  assert.match(note('PR-1'), /품목이 여러 개/)
   assert.match(note('PR-1', undefined, page(['a', 'b'])), /대화가 여러 개/)
   assert.match(note('PR-1', 'l9', page(['a', 'b']), [read('l1'), read('l2')]), /대화가 여러 개/)
   assert.match(note('PR-1', 'l1', page([])), /찾지 못했어요/)
   for (const ids of [[], ['a'], ['a', 'b']]) assert.match(note('PR-1', 'l1', page(ids, true)), /일부 불러오지 못했어요/)
+})
+
+test('ERP 전송 알림은 대화를 하나로 좁힐 수 없을 때만 전송 결과를 엶', () => {
+  const page = (ids: string[], partial = false) => ({ items: ids.map((conversationId) => ({ conversationId })), partial })
+  assert.deepEqual(resultOf('PR-1', undefined, page(['a', 'b']), [], 'd1'), { detail: { draftId: 'd1', prNo: 'PR-1' } })
+  assert.deepEqual(resultOf('PR-1', undefined, page(['a']), [], 'd1'), { open: 'a' })
+  for (const other of [page([]), page(['a', 'b'], true)]) assert.ok('note' in resultOf('PR-1', undefined, other, [], 'd1'))
 })

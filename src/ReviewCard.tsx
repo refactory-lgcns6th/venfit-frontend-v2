@@ -9,6 +9,7 @@ type Props = {
   comparisonId: string
   locked: boolean
   ready: boolean // 유효한 견적이 있음
+  missing: boolean // 견적을 받지 못한 업체가 있음
   waiting: boolean // 비교표를 다시 계산하는 중
   why?: string // 비교표를 다시 계산한 까닭. 위로 올라가지 않아도 보이게 여기에도 둠
   reason: string // 비교표가 바뀌어도 쓰던 이유를 잃지 않게 밖에 둠
@@ -20,7 +21,7 @@ type Props = {
 
 // U-090. 비교표와 조건이 그대로면 서버가 새로 만들지 않고 앞서 만든 검토판을 돌려줌.
 // 검토판만 봐서는 어느 비교표로 만든 것인지 알 수 없어, 새로 만들 수 있을 때는 저장된 것을 먼저 보여 주지 않음
-export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, why, reason, onReason, onStay, onRefused, onSignedOut }: Props) {
+export function ReviewCard({ lineId, comparisonId, locked, ready, missing, waiting, why, reason, onReason, onStay, onRefused, onSignedOut }: Props) {
   const [review, setReview] = useState<Review | null>() // null이면 만든 검토판이 없음
   const [busy, setBusy] = useState(locked)
   const [asks, setAsks] = useState(false) // 회신 기한 전이라 사유가 필요함
@@ -55,6 +56,7 @@ export function ReviewCard({ lineId, comparisonId, locked, ready, waiting, why, 
   useEffect(() => { // 비교표가 바뀌면 앞 순위만 지움. 카드를 새로 그리면 쓰던 이유가 끊김
     setReview(undefined)
     setError(undefined)
+    if (!missing) setAsks(false) // 견적이 다 들어왔으면 먼저 진행하는 것이 아님
   }, [comparisonId])
 
   useEffect(() => () => making.current?.abort(), [waiting]) // 비교표를 다시 계산하거나 카드가 사라지면 앞선 요청의 결과를 쓰지 않음

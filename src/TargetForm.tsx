@@ -66,9 +66,10 @@ export function TargetForm({ empNo, path, vendor, now, top, readOnly, negotiatin
   }
   // 협상을 다시 시작했으면 앞 협상의 결과를 지움
   useEffect(() => {
+    if (!fresh) return // 협상 상태를 다시 읽기 전에는 방금 끝낸 결과를 앞 협상의 것으로 봄
     if (open && (!before.current || said === ENDED)) say()
     before.current = open
-  }, [open])
+  }, [open, fresh])
   useEffect(() => {
     if (saving || !fresh) return
     if (editing?.sent && !changed) {

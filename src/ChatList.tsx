@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { apiPage, type ApiError } from './api'
-import { isDone, linkOf, merge, newRow, noteOf, paramsOf, prOf, refreshed, titleOf, whenOf, type ConversationSummary, type Query } from './conversations'
+import { isDone, linkOf, merge, newRow, noteOf, paramsOf, prOf, refreshed, titleOf, type ConversationSummary, type Query } from './conversations'
+import { whenOf } from './format'
 
 // 품목명은 포함, 나머지는 정확히 일치. 서버가 조건을 모두 충족하는 것만 찾아 한 번에 하나만 씀
 const FIELDS = { itemName: '품목명', itemCode: '품목코드', prNo: 'PR 번호' }

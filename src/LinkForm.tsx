@@ -39,7 +39,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       if (stop.signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
       const gone = goneOf(e, '후보의 견적요청을')
-      if (gone) return onLinked(gone.text) // 지금 볼 수 있는 후보만 남게 회신을 다시 읽음
+      if (gone && !linking.has(mailMessageId)) return onLinked(gone.text) // 지금 볼 수 있는 후보만 남게 회신을 다시 읽음. 연결하는 중에는 끝난 뒤 다시 읽음
       setFailed(true)
     })
     return () => stop.abort()
@@ -119,7 +119,7 @@ export function LinkForm({ empNo, mailMessageId, candidates, here, onLinked, onS
       </div>
       {failed && <button type="button" className="btn btn-sec" onClick={() => { title.current!.focus({ preventScroll: true }); setTries((n) => n + 1) }}>다시 확인</button>}
       {!candidates.length && (
-        <FindRfq onFound={(next) => setFound((old) => mergeFound(old, next, pickedNow.current))} onSignedOut={onSignedOut} />
+        <FindRfq onFound={(next) => setFound((old) => mergeFound(old, next, pickedNow.current))} onGone={onLinked} onSignedOut={onSignedOut} />
       )}
       {choosing && (
         // 되돌릴 수 없어서 버튼으로만 저장함. 칸에서 Enter를 눌러도 보내지 않음

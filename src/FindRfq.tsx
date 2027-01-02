@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { api, requestIdOf, type ApiError } from './api'
+import { api, goneOf, requestIdOf, type ApiError } from './api'
 import { sentTo, type Detail, type Found } from './reply'
 
 // 후보가 없는 회신을 연결할 업체를 구매요청 번호로 찾음(U-020, U-021)
-export function FindRfq({ onFound, onSignedOut }: { onFound: (found: Found[]) => void; onSignedOut: () => void }) {
+export function FindRfq({ onFound, onGone, onSignedOut }: { onFound: (found: Found[]) => void; onGone: (text: string) => void; onSignedOut: () => void }) {
   const [prNo, setPrNo] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>()
@@ -29,6 +29,7 @@ export function FindRfq({ onFound, onSignedOut }: { onFound: (found: Found[]) =>
       const { code, message } = e as ApiError
       if (code === 'AUTH_REQUIRED') return onSignedOut()
       if (code === 'NOT_FOUND') onFound([])
+      else if (goneOf({ code }, '')) return onGone(`구매요청을 확인하지 못했어요. ${message}`) // 회신도 볼 수 없게 됐는지 다시 읽어 확인함
       setSaid(code === 'NOT_FOUND' ? { text: `${asked} 구매요청을 찾지 못했어요. 번호가 맞는지, 담당하는 구매요청인지 확인해 주세요.` }
         : { text: `구매요청을 확인하지 못했어요. ${message || '잠시 뒤 다시 찾아 주세요.'}`, bad: true }) // 일부만 조회됐으면 문구가 빔
     }

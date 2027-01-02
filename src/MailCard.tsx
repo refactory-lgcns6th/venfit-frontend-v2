@@ -73,7 +73,7 @@ export function MailCard({ empNo, name, draftId, changes, readOnly, closed, only
       const query = new URLSearchParams({ targetType: 'DRAFT_VERSION', targetId: m.draftVersionId, limit: '1' })
       api<Send[]>('GET', `/executions?${query}`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]) }).then(
         ([last]) => {
-          setSend(last ?? (noticeOf(m).waiting ? 'failed' : undefined))
+          setSend(noticeOf(m).waiting && (!last || last.status === 'FAILED') ? 'failed' : last) // 결과를 기다리는데 실패한 이력이면 앞선 발송임
           if (last && failedWith(last, keys.get(keyOf(m)))) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
         },
         (e: ApiError) => { if (failed(e)) setSend('failed') },

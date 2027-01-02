@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { answerHold } from './hold.ts'
 import { answerMail, draftOf } from './mail.ts'
 import { answerQuotes, sentOf } from './quotes.ts'
 import { answerReply, needsReply } from './reply.ts'
@@ -99,6 +100,13 @@ const workOf = (n: number) => ({ ...rfqOf(n), n, nameOf, closed: closed.has(n), 
 const more = { key: '', taskRunId: '', readyAt: Infinity } // PR-2026-1002에서 추가 후보를 찾는 작업. 업체는 접수할 때 나오고 작업은 5초 걸림
 // U-045. 품목마다 세 번 중 한 번은 이미 스스로 조사한 것으로 봄. 셋째 업체만 고르면 끝까지 조사하지 못하고, PR-2026-1010은 조사한 뒤 추천이 나옴
 // U-044도 새 실행이라 같은 목록에 둠. 문구에 '실패'가 있으면 끝까지 하지 못하고, '모호'가 있으면 모든 업체에서 판단하지 못함. 나머지 조건은 첫째 업체만 맞지 않음
+// 보류하는 동안 멈춰 있던 만큼 작업이 늦게 끝남
+const onHeld = (n: number, held: boolean) => {
+  if (held) return void (heldAt.has(n) || heldAt.set(n, Date.now()))
+  const since = clock(n)
+  heldAt.delete(n)
+  for (const job of [...rfqs.has(n) ? [rfqs.get(n)!] : [], ...n === 1002 ? [more] : [], ...digs.get(n) ?? []]) if (job.readyAt > since) job.readyAt += Date.now() - since
+}
 type Dig = { key: string; taskRunId: string; readyAt: number; stopped: boolean; targets: { vendorId: number; metaCodes: string[] }[]; conditions?: { text: string; isRequired: boolean }[]; removes?: string[] }
 const digs = new Map<number, Dig[]>()
 const dugOf = (n: number, before = false) => {
@@ -401,6 +409,9 @@ createServer(async (req, res) => {
         consents.set(`${id} ${turnId}`, { includedLines, text })
         event('scope.consent.required', { includedLines, excludedServices: ['모터 설치', '설비 점검'] })
       }
+      // '보류'나 '재개'를 말하면 버튼을 보여 줌. '전체'와 '두 품목'도 있음
+      const n = Number(id.match(/^line-(\d+)$/)?.[1] ?? 1003)
+      if (/보류|재개/.test(text)) for (const at of text.includes('두 품목') ? [n, n + 1] : [n]) event('action.suggested', { type: text.includes('재개') ? 'RESUME' : 'HOLD', target: text.includes('전체') ? `pr-${at}` : `line-${at}`, scope: text.includes('전체') ? 'PR' : 'LINE' })
       say('ASSISTANT', answer)
       const summary = summaries.get(id)
       if (summary) summary.lastActiveAt = new Date().toISOString()
@@ -564,6 +575,12 @@ createServer(async (req, res) => {
     return conditions?.deliveryPlace?.includes('유실') ? res.destroy() : accept()
   }
 
+  if (/^\/api\/v1\/purchase-request(s|-lines)\/[^/]+\/(hold|resume|audit-trail)$/.test(url.pathname)) {
+    if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
+    if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')
+    if (req.method !== 'GET' && req.headers['x-xsrf-token'] !== 'mock-csrf') return fail('FORBIDDEN', '요청을 확인하지 못했습니다.')
+    if (await answerHold(req, res, url, { json, fail, empNo: me.empNo, closed: (n) => closed.has(n), onHeld })) return
+  }
   if (/^\/api\/v1\/(executions$|mail-|draft-versions\/|rfqs\/|rfq-vendors\/|received-messages(\/|$))/.test(url.pathname)) {
     if (!loggedIn) return fail('AUTH_REQUIRED', '로그인이 필요합니다.')
     if (!(me.roles as string[]).includes('BUYER')) return fail('FORBIDDEN', '구매 담당자만 할 수 있습니다.')

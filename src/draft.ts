@@ -1,6 +1,7 @@
 import type { Conversation } from './api.ts'
 import type { ScopeConsent } from './consent.ts'
 import { amount, dayOf, specsOf } from './format.ts'
+import type { HoldAction } from './hold.ts'
 
 export type Item = { itemCode: string; standardName: string; spec: string | null; orderUnit: string }
 export type ItemChoice = { purchaseRequestLineId: string; result: 'SINGLE' | 'MULTIPLE' | 'NONE' | 'LOOKUP_FAILED' | 'FORBIDDEN'; items: Item[] }
@@ -134,13 +135,14 @@ export function editOf(line: Pick<DraftLine, keyof Edit | 'needsReconfirm'>, typ
 }
 
 // 대화를 다시 불러온 뒤의 줄. 대화에는 초안 번호가 없어, 이 화면에서 본 초안을 마지막 답변에 다시 이음. 답변이 저장되지 않았으면 맨 아래에 따로 보임
-export function relink(messages: Conversation['messages'], drafts: string[], consents: ScopeConsent[] = []) {
+export function relink(messages: Conversation['messages'], drafts: string[], consents: ScopeConsent[] = [], holds: HoldAction[] = []) {
   const answered = messages.findLast((m) => m.role === 'ASSISTANT')
   const lines = messages.flatMap((m) => {
     const consent = consents.find((c) => c.turnId === m.turnId)
-    const line = { id: m.chatMessageId, from: m.role === 'USER' ? 'user' as const : 'venfit' as const, text: m.content, drafts: m === answered ? drafts : undefined, consent: m.role === 'USER' ? undefined : consent }
-    const unsaved = m.role === 'USER' && consent && !messages.some((a) => a.role === 'ASSISTANT' && a.turnId === m.turnId) // 물은 답변이 저장되지 않음
-    return unsaved ? [line, { id: consent.turnId, from: 'venfit' as const, text: '', drafts: undefined, consent }] : [line]
+    const asked = holds.filter((h) => h.turnId === m.turnId)
+    const line = { id: m.chatMessageId, from: m.role === 'USER' ? 'user' as const : 'venfit' as const, text: m.content, drafts: m === answered ? drafts : undefined, consent: m.role === 'USER' ? undefined : consent, holds: m.role === 'USER' || !asked.length ? undefined : asked }
+    const unsaved = m.role === 'USER' && (consent || asked.length) && !messages.some((a) => a.role === 'ASSISTANT' && a.turnId === m.turnId) // 물은 답변이 저장되지 않음
+    return unsaved ? [line, { id: `${m.turnId} unsaved`, from: 'venfit' as const, text: '', drafts: undefined, consent, holds: asked.length ? asked : undefined }] : [line]
   })
-  return answered || !drafts.length ? lines : [...lines, { id: 'drafts', from: 'venfit' as const, text: '', drafts, consent: undefined }]
+  return answered || !drafts.length ? lines : [...lines, { id: 'drafts', from: 'venfit' as const, text: '', drafts, consent: undefined, holds: undefined }]
 }

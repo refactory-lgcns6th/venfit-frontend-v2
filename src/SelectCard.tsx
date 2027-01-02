@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { Card } from './Card'
 import { rankedOf, type Review } from './review'
 import { dateOf } from './rfq'
-import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf, type Targets } from './select'
+import { blockedOf, excludedOf, keyFor, missed, recoveredOf, running, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf, type Targets } from './select'
 
 type Props = {
   lineId: string
@@ -79,6 +79,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
       await work()
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
+      if (!box.current && selecting) missed.set(lineId, e as ApiError)
       if (!box.current || onRefused((e as ApiError).code)) return
       setError(unselectedOf(e as ApiError, selecting))
       again()
@@ -98,7 +99,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
     if (Date.now() - openedAt.current < 500) return // 창을 여는 단추를 두 번 눌러 바로 넘어가지 않게 함
     sure.current!.close()
     const body = { quoteComparisonId: review.quoteComparisonId, rfqVendorId: picked!.rfqVendorId, selectionReason: reason.trim(), draftId: found!.draftId, versionNo: found!.versionNo, approvedPayloadHash: found!.payloadHash }
-    void run('업체를 선정하고 있어요.', async () => {
+    running.set(lineId, run('업체를 선정하고 있어요.', async () => {
       const lost = unsureLines.has(lineId)
       unsureLines.add(lineId)
       const { status } = await api<{ status: string }>('POST', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfers`, { body, idempotencyKey: keyFor(keys, JSON.stringify(body)) }).catch((e: ApiError) => {
@@ -107,7 +108,7 @@ export function SelectCard({ lineId, review, held, waiting, onReview, onStay, on
       })
       unsureLines.delete(lineId)
       onSelected(selectedOf(status))
-    })
+    }).finally(() => running.delete(lineId)))
   }
 
   const today = dateOf(new Date())

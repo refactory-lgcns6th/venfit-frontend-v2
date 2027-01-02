@@ -7,6 +7,7 @@ import { day, type Quote } from './quote'
 import { QuotePanel } from './QuotePanel'
 import { ReviewCard } from './ReviewCard'
 import { dateOf } from './rfq'
+import { missed, missedOf, running } from './select'
 import { useDownload } from './useDownload'
 
 type Props = {
@@ -35,7 +36,7 @@ export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onP
   const [asked, setAsked] = useState<{ date?: string }>({}) // 처음에는 서버가 오늘로 계산함
   const [quotes, setQuotes] = useState<Record<string, Quote | null>>() // 비교한 견적(U-070). null이면 불러오지 못함
   const [said, setSaid] = useState<string>() // 비교표를 다시 계산한 까닭
-  const [sending, setSending] = useState(false) // 업체를 선정하는 중
+  const [sending, setSending] = useState(running.has(lineId)) // 업체를 선정하는 중
   const [selected, setSelected] = useState<string>() // 방금 선정한 결과
   const file = useDownload(onSignedOut) // 다른 업체의 패널로 바꿔도 앞서 누른 결과를 알림
   const box = useRef<HTMLElement>(null)
@@ -70,13 +71,24 @@ export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onP
       const { items } = await apiPage<{ quoteComparisonId: string }>(`${path}?latest=true`, { signal })
       return items[0] ? api<Comparison>('GET', `/comparisons/${encodeURIComponent(items[0].quoteComparisonId)}`, { signal }) : null
     }
-    setState('loading')
-    setError(undefined)
-    void (locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
+    const load = () => locked ? last() : api<Comparison>('POST', path, { body: { assumedOrderDate: asked.date }, signal }).catch((e: ApiError) => {
       if (signal.aborted || !FROZEN[e.code]) throw e
       lock(e.code)
       return last()
-    })).then(
+    })
+    const sent = running.get(lineId) // 앞서 연 카드에서 업체를 선정하는 중이면 끝난 뒤에 읽음
+    setState('loading')
+    setError(undefined)
+    setSending(!!sent)
+    void Promise.resolve(sent).then(() => {
+      const e = missed.get(lineId)
+      if (!signal.aborted) {
+        setSending(false)
+        missed.delete(lineId)
+        if (e) setSaid(missedOf(e))
+      }
+      return load()
+    }).then(
       (data) => {
         if (signal.aborted) return
         setFound(data)
@@ -141,7 +153,7 @@ export function CompareCard({ lineId, frozen, held, reason, onReason, panel, onP
     <Card title="견적 비교" meta={found && `요청 수량 ${amount(found.basisQty, found.basisUom)} 기준`} box={box} linked={!!shown}>
       <div className="card-body">
         <div role="status">
-          {state === 'loading' && <p className="muted">견적을 비교하고 있어요.</p>}
+          {state === 'loading' && <p className="muted">{sending ? '업체를 선정하고 있어요.' : '견적을 비교하고 있어요.'}</p>}
           {error && <p className="err">{error}</p>}
           {said && <p>{said}</p>}
           {state === 'done' && found && <p>{summaryOf(found.rows)}</p>}

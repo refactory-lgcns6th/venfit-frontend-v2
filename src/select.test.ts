@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockedOf, excludedOf, keyFor, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf } from './select.ts'
+import { blockedOf, excludedOf, keyFor, missedOf, NOT_SELECTED, recoveredOf, selectedOf, staysUnsure, targetOf, UNSURE, unselectedOf } from './select.ts'
 
 const target = { rfqVendorId: 'a', vendorName: '가', finalAmount: '182000.00' }
 
@@ -42,4 +42,10 @@ test('같은 업체와 이유로 다시 보내면 같은 키를 씀', () => {
   const keys = new Map<string, string>()
   assert.equal(keyFor(keys, 'a'), keyFor(keys, 'a'))
   assert.notEqual(keyFor(keys, 'a'), keyFor(keys, 'b'))
+})
+
+test('카드가 사라진 뒤에 온 선정 오류는 다시 열었을 때 까닭을 알림', () => {
+  assert.match(missedOf({ code: 'NETWORK', message: 'x' })!, /^앞서 보낸 선정/)
+  for (const code of ['REVIEW_VERSION_STALE', 'NOT_FOUND']) assert.equal(missedOf({ code, message: 'x' }), NOT_SELECTED)
+  assert.match(missedOf({ code: 'BUYER_HOLD', message: 'x' })!, /^보류 중/)
 })

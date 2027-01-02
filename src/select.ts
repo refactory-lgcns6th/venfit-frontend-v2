@@ -70,5 +70,11 @@ export const unselectedOf = (e: Pick<ApiError, 'code' | 'message'>, selecting = 
   : selecting ? undefined : '저장됐는지 확인하지 못했어요. 지금 표시된 상태를 확인해 주세요.' // 선정은 확인될 때까지 UNSURE를 따로 보여 줌
 
 export const UNSURE = '선정됐는지 확인하지 못했어요. 같은 업체와 이유로 다시 누르면 두 번 보내지 않고 결과를 확인해요.'
+// 선정을 기다리는 동안 카드를 새로 열거나 다른 대화에 다녀와도 알 수 있게 품목마다 화면 밖에 둠
+export const running = new Map<string, Promise<void>>() // 처리하는 중인 선정
+export const missed = new Map<string, Pick<ApiError, 'code' | 'message'>>() // 카드가 사라진 뒤에 와서 아직 알리지 못한 오류
+export const missedOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e) ? '앞서 보낸 선정의 결과를 받지 못했어요. 선정됐는지는 순위를 다시 보고 확인해 주세요.'
+  : e.code === 'REVIEW_VERSION_STALE' || e.code === 'NOT_FOUND' ? NOT_SELECTED : unselectedOf(e)
+
 // 이 오류를 받고도 선정됐는지 모르는지. lost는 앞서 보낸 요청의 결과를 모르는 것
 export const staysUnsure = (e: Pick<ApiError, 'code'>, lost: boolean) => unsure(e) || lost && (beforeRecord(e) || e.code === 'AUTH_REQUIRED')

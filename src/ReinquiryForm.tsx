@@ -39,7 +39,7 @@ export function ReinquiryForm({ quote, asking: { note, busy, unsent, start, rech
             ))}
           </fieldset>
           {unsent && <p>아직 보내지 않은 재문의 초안이 있어요. 다시 만들면 새 내용으로 바뀌어요.</p>}
-          <p id={id} className="muted">초안만 만들어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요.</p>
+          <p id={id} className="muted">초안만 만들어요. 대화에서 확인하고 승인하기 전에는 메일이 나가지 않아요. 재문의 메일은 업체마다 3번까지 보낼 수 있어요.</p>
           <div className="fix-acts">
             <button type="submit" className="btn btn-pri" disabled={!chosen.length} aria-describedby={id}>재문의 초안 만들기</button>
             <button type="button" className="btn btn-sec" onClick={() => toggle()}>그만두기</button>

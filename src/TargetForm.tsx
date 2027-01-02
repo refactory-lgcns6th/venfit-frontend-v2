@@ -140,7 +140,7 @@ export function TargetForm({ empNo, path, vendor, now, top, readOnly, negotiatin
             <button {...button(() => toggle(editOf(now)))} className={`btn ${lacks ? 'btn-pri' : 'btn-sec'}`}>{lacks ? '목표 넣기' : '목표 고치기'}</button>
             <button {...button(() => { setAsking(true); sure.current!.showModal() })} className="btn btn-sec">협상 끝내기</button>
           </div>
-          <p className="muted">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 해요.'}</p>
+          <p className="muted">목표를 승인해도 메일은 나가지 않아요.{now.status === 'DONE' && ' 고치면 다시 승인해야 하고, 보내지 않은 협상 메일 초안은 닫혀요.'}</p>
         </>
       )}
       <dialog ref={sure} aria-labelledby={id + 'ask'} onClose={() => { setAsking(false); if (!open) top.current!.focus({ preventScroll: true }) /* 창을 연 버튼이 사라짐 */ }} onKeyDown={(e) => e.stopPropagation() /* Esc가 패널까지 닫지 않게 함 */}>

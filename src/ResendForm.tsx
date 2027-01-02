@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { api, type ApiError } from './api'
+import { api, goneOf, type ApiError } from './api'
 import { dateOf } from './rfq'
 import { blockedOf, excludedOf, targetOf, type Targets } from './select'
 
@@ -11,6 +11,7 @@ type Props = {
   received: string[] // 앞서 ERP에 접수된 업체
   locked: boolean
   onStay: () => void
+  onGone: () => void // 위의 표도 볼 수 없게 됐을 수 있음
   onPrepare: () => void
   onExclude: (found: Targets, out: { rfqVendorId: string; reason: string }) => void
   onSend: (found: Targets) => void
@@ -18,7 +19,7 @@ type Props = {
 }
 
 // 선정한 뒤 다시 보낼 견적을 확인하고 승인함(U-095, U-129, U-131). 보내면 되돌릴 수 없음
-export function ResendForm({ lineId, draftId, held, round, received, locked, onStay, onPrepare, onExclude, onSend, onSignedOut }: Props) {
+export function ResendForm({ lineId, draftId, held, round, received, locked, onStay, onGone, onPrepare, onExclude, onSend, onSignedOut }: Props) {
   const [found, setFound] = useState<Targets>()
   const [error, setError] = useState<string>()
   const [tries, setTries] = useState(0)
@@ -40,6 +41,7 @@ export function ResendForm({ lineId, draftId, held, round, received, locked, onS
     }, (e: ApiError) => {
       if (signal.aborted) return
       if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+      if (goneOf(e, '')) onGone()
       setError(`보낼 견적을 불러오지 못했어요. ${e.message}`)
     })
     return () => stop.abort()
@@ -101,7 +103,7 @@ export function ResendForm({ lineId, draftId, held, round, received, locked, onS
       </div>
       <dialog ref={sure} aria-labelledby={id}>
         <h2 id={id}>{asked ? `${asked.vendorName} 견적을 보내지 않을까요?` : `견적 ${count}건을 ERP로 보낼까요?`}</h2>
-        <p>{asked ? received.includes(asked.rfqVendorId) ? '이번 목록에서만 빠져요. ERP에는 앞서 접수된 견적이 그대로 남아요.' : '이번 목록에서만 빠져요. 앞서 ERP에 접수된 견적이 있으면 그대로 남아요. 보낼 견적이 남지 않으면 이 전송은 여기서 끝나요.' : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요. 앞서 ERP에 접수된 견적이 있는 업체는 이번에 보내는 견적으로 바뀌어요.'}</p>
+        <p>{asked ? `이번 목록에서만 빠져요. ${received.includes(asked.rfqVendorId) ? 'ERP에는 앞서 접수된 견적이' : '앞서 ERP에 접수된 견적이 있으면'} 그대로 남아요. 보낼 견적이 남지 않으면 이 전송은 여기서 끝날 수 있어요.` : '승인하면 ERP로 바로 전송되고 되돌릴 수 없어요. 앞서 ERP에 접수된 견적이 있는 업체는 이번에 보내는 견적으로 바뀌어요.'}</p>
         <form onSubmit={(e) => { e.preventDefault(); go() }}>
           {asked && (
             <div className="field">

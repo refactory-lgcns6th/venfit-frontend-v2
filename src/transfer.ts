@@ -106,7 +106,7 @@ export const keptOut = (t: Pick<Targets, 'excluded'>) => t.excluded.filter((e) =
 
 const RESENT: Record<string, string> = {
   DONE: '보낸 견적을 ERP가 접수했어요.',
-  CORRECTION_WAIT: '보냈지만 접수되지 않았거나 다르게 접수된 견적이 있어요.',
+  CORRECTION_WAIT: '접수되지 않았거나 다르게 접수된 견적이 있어요.',
   REPLY_REVIEW_WAIT: '보낸 견적을 ERP가 접수했어요. 그사이 업체가 새로 보낸 회신은 확인이 필요해요.',
 }
 export const resentOf = (status: string) => RESENT[status] ?? '전송을 승인했어요. ERP가 접수했는지는 아직 확인하지 못했어요.'
@@ -120,4 +120,4 @@ const UNSENT: Record<string, string> = {
   ERP_NOT_READY: 'ERP가 지금 견적을 받을 수 없는 상태라 보내지 않았어요.',
 }
 export const unsentOf = (e: Pick<ApiError, 'code' | 'message'>) => unsure(e)
-  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요. 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : UNSENT[e.code] ?? e.message
+  ? '처리됐는지 확인하지 못했어요. 지금 표시된 결과를 확인해 주세요.' : UNSENT[e.code] ?? e.message

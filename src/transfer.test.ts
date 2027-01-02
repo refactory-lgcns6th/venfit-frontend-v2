@@ -56,6 +56,7 @@ test('담당자가 뺀 업체만 다시 보내고, 거절된 업체를 빼고 �
 
 test('다시 보낸 결과를 모르면 접수됐다고 하지 않음', () => {
   for (const s of ['EXECUTING', 'PARTIAL']) assert.match(resentOf(s), /아직 확인하지 못했어요/)
+  assert.doesNotMatch(resentOf('CORRECTION_WAIT'), /보냈|보낸/) // 보내기 직전에 막혀도 같은 상태임
   assert.match(unsentOf({ code: 'NETWORK', message: 'x' }), /확인하지 못했어요/)
   assert.match(unsentOf({ code: 'VERSION_MISMATCH', message: 'x' }), /다시 준비/)
 })

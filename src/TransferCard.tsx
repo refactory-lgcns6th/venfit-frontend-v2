@@ -111,8 +111,10 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
   // U-129. 접수되지 않았거나 다르게 접수된 업체, 그사이 새 견적을 보낸 업체로 새 목록을 만듦. 만들기만 하고 보내지 않음
   const prepare = (t: Transfer) => run('보낼 견적을 준비하고 있어요.', t, async (path) => {
     const found = await api<Targets>('GET', `/purchase-request-lines/${encodeURIComponent(lineId)}/erp-transfer-targets`)
-    const { targets } = await api<Pick<Targets, 'targets'>>('PATCH', path, { body: { excluded: t.status === 'REPLY_REVIEW_WAIT' ? keptOut(found) : [] }, ifMatch: found.payloadHash }) // 새 회신만 기다리는 전송은 앞서 뺀 업체를 되돌리지 않음
-    return targets.length ? '목록을 새로 준비했어요. 아직 보내지 않았어요.' : '보낼 수 있는 견적이 없어요. 업체가 새로 보낸 견적이 있으면 회신에서 금액과 납기를 먼저 확인해 주세요.'
+    const kept = keptOut(found)
+    const again = t.status !== 'REPLY_REVIEW_WAIT' // 새 회신만 기다리는 전송은 앞서 뺀 업체를 되돌리지 않음
+    const { targets } = await api<Pick<Targets, 'targets'>>('PATCH', path, { body: { excluded: again ? [] : kept }, ifMatch: found.payloadHash })
+    return targets.length ? `목록을 새로 준비했어요. 아직 보내지 않았어요.${again && kept.length ? ' 앞서 뺀 견적도 보낼 수 있으면 다시 넣었어요.' : ''}` : '보낼 수 있는 견적이 없어요. 업체가 새로 보낸 견적이 있으면 회신에서 금액과 납기를 먼저 확인해 주세요.'
   }, unsentOf)
   const exclude = (t: Transfer, found: Targets, out: { rfqVendorId: string; reason: string }) => run('저장하고 있어요.', t, async (path) => {
     await api('PATCH', path, { body: { excluded: [...keptOut(found), out] }, ifMatch: found.payloadHash })
@@ -124,7 +126,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
     const body = { versionNo, approvedPayloadHash: payloadHash }
     const { status } = await api<{ status: string }>('POST', `${path}/approve`, { body, idempotencyKey: keyFor(keys, path + JSON.stringify(body)) })
     return resentOf(status)
-  }, unsentOf)
+  }, (e) => unsentOf(e) + (unsure(e) ? ' 같은 목록을 다시 승인해도 두 번 보내지 않아요.' : ''))
 
   const headOf = (t: Transfer) => (list!.length > 1 && t.approvedAt ? `${whenOf(t.approvedAt)}에 승인한 전송. ` : '') + stateOf(t)
   const unread = stale || list?.some((t) => t.status === 'EXECUTING' && !openOf(t)) // 아직 보내는 중이라 다시 물어볼 접수가 없음
@@ -135,7 +137,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
         {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
         {said && <p>{said}</p>}
-        {list && <p>{list.length ? headOf(list[0]) : 'ERP로 보낸 기록이 없어요.'}</p>}
+        {list && !(stale && (error || said)) && <p>{list.length ? headOf(list[0]) : 'ERP로 보낸 기록이 없어요.'}</p>}
       </div>
       {list?.map((t, i) => {
         const unknown = t.receipts.filter((r) => r.status === 'UNKNOWN')
@@ -167,7 +169,7 @@ export function TransferCard({ lineId, held, from, onStay, onGone, onSignedOut }
               </div>
             )}
             {i === 0 && !openOf(t) && ['CORRECTION_WAIT', 'REPLY_REVIEW_WAIT'].includes(t.status) && <div className="card-foot"><button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void prepare(t)}>다시 보낼 견적 준비하기</button></div>}
-            {i === 0 && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} held={held} round={round} received={list.flatMap((x) => x.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onStay={onStay} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
+            {i === 0 && !stale && t.status === 'APPROVAL_WAIT' && <ResendForm lineId={lineId} draftId={t.draftId} held={held} round={round} received={list.flatMap((x) => x.receipts).filter((r) => r.status === 'RECEIVED').map((r) => r.rfqVendorId)} locked={!!busy} onStay={onStay} onGone={onGone} onPrepare={() => void prepare(t)} onExclude={(found, out) => void exclude(t, found, out)} onSend={(found) => void send(t, found)} onSignedOut={onSignedOut} />}
           </Fragment>
         )
       })}

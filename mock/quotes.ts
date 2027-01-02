@@ -212,7 +212,7 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
       else if (t.status !== 'APPROVAL_WAIT') fail('ALREADY_COMPLETED', '이미 완료된 전송 묶음입니다.')
       else if (approvedPayloadHash !== hashOf(t)) fail('VERSION_MISMATCH', '전송 묶음 버전 또는 해시가 일치하지 않습니다.')
       else {
-        change((x) => t.targets.some((y: any) => y.rfqVendorId === x.rfqVendorId), { status: 'RECEIVED', receiptNo: '801798700', revision: 1, rejectReason: null, matched: true }, { status: 'CORRECTION_WAIT', approvedAt: now, targets: [] })
+        change((x) => t.targets.some((y: any) => y.rfqVendorId === x.rfqVendorId), { status: 'RECEIVED', receiptNo: '801798700', revision: 1, rejectReason: null, matched: true }, { status: 'CORRECTION_WAIT', approvedAt: now })
         transfers.set(key, { draftId: t.draftId, selectedAt: now, status: sentToErp.get(n)!.status })
         json(202, { data: transfers.get(key) })
       }

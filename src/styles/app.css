@@ -287,6 +287,36 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .v.risk { color: var(--risk); } .v.risk::before { background: var(--risk-dot); }
 .v.unk { color: var(--ink-2); } .v.unk::before { width: 7px; height: 7px; border: 1.5px dashed var(--muted); }
 
+p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
+
+/* 구매요청 초안과 품목 고르기 */
+.items, .picks { margin: 0; padding: 0; list-style: none; }
+.items li { padding: 0 18px 16px; }
+.items li + li { padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.item, .act { display: flex; flex-direction: column; }
+.item { gap: 10px; align-items: flex-start; font-size: 14px; }
+.item:focus, .act:focus { outline: none; }
+.card :is(.card-body, .item, .act) .note { margin: 0; font-size: 13px; color: var(--muted); }
+.item > .kv, .item form { width: 100%; }
+.item .kv div { display: contents; }
+.item .kv .v { margin-left: 8px; }
+.item .kv .v:first-child { margin-left: 0; }
+.card .item > .btn, .card .item form .btn { margin: 0; }
+.item form { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.item form .note { width: 100%; }
+.field input[aria-invalid='true'] { border-color: var(--risk); }
+.act .card-note { display: flex; flex-direction: column; gap: 4px; }
+.act .card-note:empty { padding: 0; border: 0; }
+.act .card-foot:empty { display: none; }
+.act .card-note b { font-size: 14px; color: var(--ink); }
+.picks li { border-top: 1px solid var(--line-soft); }
+.picks button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 18px; border: 0; background: none; color: var(--ink); font-size: 14px; text-align: left; transition: background-color 120ms; }
+.picks button:hover:not([disabled]) { background: var(--accent-tint); }
+.picks button:focus-visible { outline-offset: -2px; }
+.picks button[disabled] { opacity: 0.55; cursor: default; }
+.picks b { font-weight: 600; }
+.picks button > span { font-size: 13px; color: var(--muted); }
+
 /* 상세 패널 */
 .panel { display: flex; flex-direction: column; width: 384px; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); animation: slide 320ms var(--ease) backwards; }
 .panel:focus, .panel-sum:focus { outline: none; }

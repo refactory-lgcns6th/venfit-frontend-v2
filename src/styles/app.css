@@ -427,7 +427,7 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 /* 보류와 재개 */
 .hold-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .hold-form .field { flex: none; width: 100%; }
-.hold-body > div:not(:empty) + .hold-form { margin-top: 12px; }
+.hold-body > div:not(:empty) + .hold-form, .hold-body > .muted + .hold-form { margin-top: 12px; }
 .panel-part > [role="status"]:empty { margin-bottom: -14px; } /* 알릴 것이 없으면 빈칸이 두 배가 되지 않게 함 */
 .card .hold-form .btn { margin: 0; }
 

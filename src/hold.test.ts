@@ -237,6 +237,7 @@ test('결과가 나오면 다른 탭에 알리고, 다른 탭의 알림을 받�
   await sent
   const before = holdsEnded()
   const got = new Promise<void>((r) => { told = r })
+  watchHolds(() => {})() // 다른 화면이 사라져도 계속 들음
   other.postMessage('')
   await got
   assert.equal(holdsEnded(), before + 1)

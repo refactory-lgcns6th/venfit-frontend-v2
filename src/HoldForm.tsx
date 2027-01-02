@@ -52,13 +52,14 @@ export function HoldCard({ empNo, action: asked, newer, onSignedOut }: Props & {
   const opened = !!resume && !resumed && !newer && resuming === first
   const action = resume && (resumed || opened) ? resume : asked
   const job = action === asked ? first : resumed
+  const shown = job ?? first // 재개 사유를 적는 동안에는 보류한 내용이 남음
   const old = !!newer && job?.state !== 'done' && job?.state !== 'unsure'
   return (
     <Card title={`${nameOf(action.scope)} ${action.type === 'HOLD' ? '보류' : '재개'}`} box={box}>
       <div className="card-body hold-body">
         {old && <p>아래에 새로 나온 버튼을 써 주세요.</p>}
-        <HoldStatus job={job} type={action.type} more={job?.late && ` 그 뒤에 ${action.type === 'HOLD' ? '재개' : '보류'}했을 수 있으니 품목 대화의 '보류·재개'에서 지금 상태를 확인해 주세요.`} />
-        {job?.record && <p className="muted">{momentOf(job.record.createdAt)} · 사유: {job.reason}</p>}
+        <HoldStatus job={shown} type={action.type} more={shown?.late && ` 그 뒤에 ${action.type === 'HOLD' ? '재개' : '보류'}했을 수 있으니 품목 대화의 '보류·재개'에서 지금 상태를 확인해 주세요.`} />
+        {shown?.record && <p className="muted">{momentOf(shown.record.createdAt)} · {shown.record.detail?.reason ? `사유: ${shown.record.detail.reason}` : '사유는 확인할 수 없어요.'}</p>}
         {resume && action === asked && !newer && <button type="button" className="btn btn-sec" onClick={() => setResuming(first)}>재개하기</button>}
         {!old && job?.state !== 'done' && <HoldForm key={action.type} empNo={empNo} action={action} autoFocus={opened} onPress={() => box.current!.focus({ preventScroll: true })} onSignedOut={onSignedOut} />}
       </div>

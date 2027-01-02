@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError, goneOf, type Gone } from './api'
 import { Card } from './Card'
-import { checkedOf, editOf, failedWith, isBehind, isCurrent, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Edit, type Mail, type Result, type Send } from './mail'
+import { checkedOf, editOf, failedWith, isBehind, isCurrent, isEnded, isSaved, noticeOf, notSent, outdated, refusedOf, renewable, resolutionOf, resolvedOf, sentOf, unresolvedOf, withDecision, withSaved, type Edit, type Found, type Mail, type Result, type Send } from './mail'
 import { Panel } from './Panel'
+import { ResolveForm } from './ResolveForm'
 import { keyFor, unsure } from './select'
 import { keepUnsent, unsentOf } from './unsent'
 import { useResult } from './useResult'
@@ -40,6 +41,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   const path = `/mail-drafts/${encodeURIComponent(draftId)}`
   const [edit, setEdit] = useState<Edit | undefined>(() => JSON.parse(unsentOf(empNo, path) || 'null') ?? undefined) // 떠나기 전에 고치던 값
   const typed = useRef(edit) // 메일을 읽는 동안 더 쓴 글도 앎
+  const [found, setFound] = useState<Found | undefined>(() => JSON.parse(unsentOf(empNo, `${path}/resolve`) || 'null') ?? undefined) // 직접 정하는 발송 결과
   const [doing, setDoing] = useState<string>() // 저장하거나 보내는 중
   const [said, setSaid] = useState<Said>()
   const sure = useRef<HTMLDialogElement>(null) // 되돌릴 수 없는 일을 하기 전에 묻는 창
@@ -57,6 +59,10 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   const change = (next?: Edit) => {
     write(next)
     keepUnsent(empNo, path, next ? JSON.stringify(next) : '')
+  }
+  const changeFound = (next?: Found) => {
+    setFound(next)
+    keepUnsent(empNo, `${path}/resolve`, next ? JSON.stringify(next) : '')
   }
   const keyOf = ({ versionNo, payloadHash }: Mail) => `${draftId} ${versionNo} ${payloadHash}`
 
@@ -92,7 +98,7 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
       (data) => {
         setMail(data)
         setGone(undefined)
-        setSend(undefined)
+        setSend((now) => noticeOf(data).waiting && now !== 'failed' && isCurrent(data, now) ? now : undefined) // 다시 읽는 동안 쓰던 칸이 사라지지 않게 함
         if (data.approvals.length && (noticeOf(data).waiting || noticeOf(data).unsent)) readSend(data)
         setState('done')
         if (behind.current || (data.status === 'CLOSED' && !closed)) onSent() // 그사이 품목이 삭제됐을 수 있어 이유를 다시 읽게 함
@@ -185,6 +191,24 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
     return { ...checked, mail: { ...m, status: checked.status } }
   }, ({ message }) => message)
 
+  // U-148
+  const resolve = (m: Mail, last: Send, found: Found) => run('저장하고 있어요.', async () => {
+    const target = `/mail-sends/${encodeURIComponent(last.executionId)}/resolve`
+    const body = resolutionOf(found, last)
+    let settled = true
+    try {
+      const { status, erpLookupStatus } = await api<{ status: string; erpLookupStatus: string }>('POST', target, { body, idempotencyKey: keyFor(keys, target + JSON.stringify(body)) })
+      if (notSent(status)) keys.delete(keyOf(m)) // 다음 승인은 새 요청임
+      const resolved = resolvedOf(status, !!found.sent, erpLookupStatus, !!closed)
+      return { ...resolved, mail: { ...m, status: resolved.status } }
+    } catch (e) {
+      settled = (e as ApiError).code === 'ALREADY_COMPLETED'
+      throw e
+    } finally {
+      if (settled) keepUnsent(empNo, `${path}/resolve`, '')
+    }
+  }, unresolvedOf)
+
   // U-055, U-056
   const decide = (kind: 'reject' | 'revoke', m: Mail, target: string, body: { reason: string }) => run('저장하고 있어요.', async () => {
     let settled = true
@@ -213,6 +237,8 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
   const over = ended.has(draftId)
   const writable = !readOnly && !closed && !over // 끝난 업무여도 이미 승인한 메일의 결과는 확인할 수 있음
   const editing = notice?.editable && writable ? edit : undefined
+  const resolvable = !readOnly && notice?.waiting && last?.status === 'UNKNOWN' // 철회를 요청했거나 끝난 업무여도 정할 수 있음
+  const deciding = resolvable && found?.of === last.executionId ? found : undefined
   const moved = editing && editing.base !== mail!.payloadHash
   const locked = !!doing || state === 'loading'
   const stale = locked || state === 'failed'
@@ -294,9 +320,11 @@ export function MailCard({ empNo, name, what, draftId, changes, readOnly, closed
             {writable && notice?.sendable && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => confirm('이 메일을 보낼까요?', `${mail!.to.join(', ')} 주소로 바로 나가고 되돌릴 수 없어요.`, '보내기', () => approve(mail!))}>승인하고 보내기</button>}
             {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-pri" disabled={stale} onClick={() => check(mail!, last)}>발송 결과 확인</button>}
             {!readOnly && notice?.waiting && last && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('승인을 철회할까요?', '아직 나가지 않은 메일이면 보내지 않아요. 이미 나간 메일은 되돌릴 수 없어요.', '철회하기', (reason) => decide('revoke', mail!, `/mail-approvals/${encodeURIComponent(last.approvalId)}`, { reason }), `${path}/revoke`)}>승인 철회</button>}
+            {resolvable && !deciding && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => { onStay(); changeFound({ of: last.executionId, sentAt: '', messageId: '', closed: false, note: '' }); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>결과 직접 정하기</button>}
             {writable && notice?.editable && <button type="button" className="btn btn-sec" disabled={locked} onClick={() => { onStay(); write(editOf(mail!)); setSaid(undefined); box.current!.focus({ preventScroll: true }) }}>고치기</button>}
             {writable && notice?.rejectable && <button type="button" className="btn btn-sec" disabled={stale} onClick={() => confirm('이 메일을 거절할까요?', '업체에 보내지 않아요. 고쳐서 저장하면 다시 승인할 수 있어요.', '거절하기', (reason) => decide('reject', mail!, path, { reason }), `${path}/reject`)}>거절하기</button>}
           </div>
+          {deciding && last && <ResolveForm name={name} send={last} found={deciding} doing={!!doing} locked={stale} onChange={changeFound} onSave={() => resolve(mail!, last, deciding)} onClose={() => { changeFound(); box.current!.focus({ preventScroll: true }) }} />}
         </div>
       )}
       {full}

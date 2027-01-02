@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkedOf, editOf, failedWith, isBehind, isCurrent, isSaved, noticeOf, outdated, refusedOf, renewable, sentOf, withDecision, withSaved, type Mail } from './mail.ts'
+import { checkedOf, editOf, failedWith, isBehind, isCurrent, isSaved, missingOf, noticeOf, outdated, refusedOf, renewable, resolutionOf, resolvedOf, sentOf, unresolvedOf, withDecision, withSaved, type Mail } from './mail.ts'
 
 const mail = (over: Partial<Mail>): Mail => ({ draftVersionId: 'v1', kind: 'RFQ_MAIL', versionNo: 1, payloadHash: 'h1', to: ['a@example.com'], recipientCheck: 'MATCHED', subject: '', body: '', attachments: [], status: 'APPROVAL_WAIT', holdReason: null, needsReapproval: false, changesFromLastApproved: null, isFallbackModel: false, fallbackAckAt: null, approvals: [], priceCutRequested: false, legalReview: null, ...over })
 
@@ -138,4 +138,46 @@ test('결과를 기다리는 메일에는 마지막 승인의 발송만 씀', ()
   const approval = (approvalId: string, decision = 'APPROVED') => ({ approvalId, decision, approvedPayloadHash: 'h1' })
   const now = mail({ status: 'EXECUTING', approvals: [approval('a3', 'WITHDRAWN'), approval('a2'), approval('a1')] })
   assert.deepEqual([isCurrent(now, { approvalId: 'a2' }), isCurrent(now, { approvalId: 'a1' }), isCurrent(now), isCurrent(mail({}))], [true, false, false, false])
+})
+
+test('직접 정한 결과는 고른 쪽의 값만 보내고 빠진 값을 알림', () => {
+  const now = new Date('2026-12-29T01:00:00Z') // 한국 시간 10시
+  const typed = { of: 'e1', sentAt: '2026-12-29T09:30', messageId: ' 123 ', closed: true, note: ' ERP 화면에서 확인함 ' }
+  const none = { externalRef: null, startedAt: '2026-12-29T00:35:00Z' } // 한국 시간 9시 35분
+  assert.equal(missingOf({ ...typed, sent: true }, none, now), undefined)
+  assert.equal(missingOf({ ...typed, sent: false }, none, now), undefined)
+  assert.match(missingOf(typed, none, now)!, /골라/)
+  assert.match(missingOf({ ...typed, sent: true, sentAt: '' }, none, now)!, /시각을 넣어/)
+  assert.match(missingOf({ ...typed, sent: true, sentAt: '2026-12-29T10:01' }, none, now)!, /늦을 수 없/)
+  for (const sentAt of ['2026-12-29T09:24', '0026-12-29T09:30']) assert.match(missingOf({ ...typed, sent: true, sentAt }, none, now)!, /승인한 시각보다/)
+  assert.match(missingOf({ ...typed, sent: true, messageId: ' ' }, none, now)!, /메일 번호/)
+  assert.equal(missingOf({ ...typed, sent: true, messageId: '' }, { ...none, externalRef: '7' }, now), undefined)
+  assert.match(missingOf({ ...typed, sent: false, closed: false }, none, now)!, /남은 메일/)
+  assert.match(missingOf({ ...typed, sent: false, note: ' 아홉 글자입니다 ' }, none, now)!, /10자/)
+  assert.deepEqual(resolutionOf({ ...typed, sent: true }, none), { resolution: 'CONFIRMED_SENT', sentAt: '2026-12-29T09:30:00+09:00', messageId: '123', evidenceNote: 'ERP 화면에서 확인함' })
+  assert.deepEqual(resolutionOf({ ...typed, sent: true }, { externalRef: '7' }), { resolution: 'CONFIRMED_SENT', sentAt: '2026-12-29T09:30:00+09:00', evidenceNote: 'ERP 화면에서 확인함' })
+  assert.deepEqual(resolutionOf({ ...typed, sent: false }, none), { resolution: 'CONFIRMED_NOT_SENT', documentClosed: true, evidenceNote: 'ERP 화면에서 확인함' })
+})
+
+test('직접 정한 값과 달라도 저장된 결과를 알림', () => {
+  const sent = resolvedOf('SUCCEEDED', true, 'UNKNOWN', false)
+  assert.deepEqual([sent.status, sent.error], ['DONE', undefined])
+  assert.match(sent.text, /나간 것으로 정했어요/)
+  assert.match(resolvedOf('SUCCEEDED', false, 'SENT', false).text, /ERP에서 메일이 나간 것이 확인/)
+  const unsent = resolvedOf('NOT_PROCESSED', false, 'NOT_FOUND', false)
+  assert.deepEqual([unsent.status, unsent.error], ['APPROVAL_WAIT', undefined])
+  assert.match(unsent.text, /나가지 않은 것으로 정했어요/)
+  const queued = resolvedOf('NOT_PROCESSED', false, 'QUEUED', false)
+  assert.equal(queued.error, true)
+  assert.match(queued.text, /남아 있어요.*다시 승인/)
+  assert.doesNotMatch(resolvedOf('NOT_PROCESSED', false, 'QUEUED', true).text, /다시 승인/) // 끝난 업무는 다시 승인할 수 없음
+  assert.match(resolvedOf('FAILED', true, 'FAILED', false).text, /ERP에서 메일이 나가지 않은 것이 확인/)
+  assert.match(resolvedOf('UNKNOWN', true, 'UNKNOWN', false).text, /아직.*확인하지 못했어요/)
+})
+
+test('결과를 저장하지 못한 까닭을 알리고, 모르면 모른다고 함', () => {
+  assert.match(unresolvedOf({ code: 'NETWORK', message: '' }), /저장됐는지 확인하지 못했어요/)
+  assert.match(unresolvedOf({ code: 'ALREADY_COMPLETED', message: '' }), /이미 결과가 정해진/)
+  assert.match(unresolvedOf({ code: 'MAIL_UNAVAILABLE', message: '' }), /저장하지 않았어요/)
+  assert.equal(unresolvedOf({ code: 'VALIDATION_FAILED', message: '서버 문장' }), '서버 문장')
 })

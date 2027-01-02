@@ -9,6 +9,7 @@ export type Reply = {
   receivedAt: string
   isLate: boolean
   afterHandoff: boolean
+  quoteIds: string[]
   attachments: Attachment[]
 }
 export type Candidate = { rfqId: string; rfqVendorId: string; vendorName?: string | null; clue: string; conflict?: string }

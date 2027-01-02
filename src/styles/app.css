@@ -330,6 +330,7 @@ p + .card, :not(.cards) > .card + .card { margin-top: 14px; }
 .doc { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .doc p { white-space: pre-line; }
 .doc p + p { margin-top: 10px; }
+.doc .kv { margin-top: 14px; }
 
 /* 상세 패널 */
 .panel { display: flex; flex-direction: column; width: 384px; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); animation: slide 320ms var(--ease) backwards; }

@@ -1,0 +1,87 @@
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { api, goneOf, type ApiError } from './api'
+import { isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
+import { dateOf } from './rfq'
+import { useDownload } from './useDownload'
+
+type Props = {
+  quoteIds: string[]
+  label: string // 어느 회신의 견적인지
+  closed: boolean // 끝난 업무의 견적은 읽는 중이어도 더 확인하지 않음
+  changes: number // 대화에서 견적이 바뀌었을 수 있을 때마다 늘어남
+  onGone: (text: string) => void // 회신도 볼 수 없게 됐을 수 있음. 부른 쪽이 목록을 다시 읽어 이 내용을 치움
+  onSignedOut: () => void
+}
+
+const REREAD = 5000
+
+// 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
+export function QuoteView({ quoteIds, label, closed, changes, onGone, onSignedOut }: Props) {
+  const [open, setOpen] = useState(false)
+  const [quotes, setQuotes] = useState<Quote[]>()
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const waiting = (q: Quote) => !closed && isReading(q)
+  const ids = quoteIds.join()
+
+  useEffect(() => {
+    if (!open) return
+    const stop = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    const read = (again?: true) => {
+      Promise.all(quoteIds.map((id) => api<Quote>('GET', `/quotes/${encodeURIComponent(id)}`, { signal: stop.signal }))).then((all) => {
+        setQuotes(all.sort((a, b) => b.versionNo - a.versionNo))
+        setFailed(false)
+        if (all.some(waiting)) timer = setTimeout(read, REREAD, true)
+      }, (e: ApiError) => {
+        if (stop.signal.aborted) return
+        if (e.code === 'AUTH_REQUIRED') return onSignedOut()
+        const gone = goneOf(e, '이 견적을')
+        if (gone) return onGone(gone.text)
+        if (again) timer = setTimeout(read, REREAD, true) // 보던 내용을 두고 다음에 다시 확인함
+        else setFailed(true)
+      })
+    }
+    read()
+    return () => { stop.abort(); clearTimeout(timer) }
+  }, [open, tries, changes, closed, ids])
+
+  const text = open ? '견적 내용 접기' : '견적 내용 보기'
+  return (
+    <>
+      <p><button type="button" className="link" ref={toggle} aria-expanded={open} aria-label={`${label} ${text}`} onClick={() => { setQuotes(undefined); setFailed(false); setOpen(!open) }}>{text}</button></p>
+      <div role="status">
+        {open && !quotes && !failed && <p className="muted">견적을 불러오고 있어요.</p>}
+        {open && failed && <p className="err">{quotes ? '최신 견적 내용을 불러오지 못했어요.' : '견적을 불러오지 못했어요.'}</p>}
+        {open && quotes && <span className="sr">{quotes.some(waiting) ? '견적 내용을 확인하고 있어요.' : '견적을 불러왔어요.'}</span>}
+      </div>
+      {open && failed && <p><button type="button" className="link" onClick={() => { toggle.current!.focus({ preventScroll: true }); setFailed(false); setTries((n) => n + 1) }}>다시 확인</button></p>}
+      {open && quotes?.map((q) => {
+        const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
+        return (
+          <div className="doc" key={q.quoteId}>
+            <p><b>{titleOf(q)}</b></p>
+            <p>{standingOf(q)}</p>
+            {q.conversionFailure && <p>{q.conversionFailure.message}</p>}
+            {waiting(q) && <p className="muted">몇 분 넘게 걸릴 수 있어요. 다 읽으면 여기에 나와요. 패널을 닫아도 계속 읽어요.</p>}
+            {file && <SourceFile quote={q} name={file} onGone={() => setTries((n) => n + 1)} onSignedOut={onSignedOut} />}
+            {isRead(q) && <dl className="kv">{rowsOf(q, dateOf(new Date())).map((r) => <Fragment key={r.label}><dt>{r.label}</dt><dd>{r.value}{r.notes.map((n, i) => <small key={i}>{n}</small>)}</dd></Fragment>)}</dl>}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+// 견적을 읽은 원본과 변환본(U-071)
+function SourceFile({ quote, name, onGone, onSignedOut }: { quote: Quote; name: string; onGone: () => void; onSignedOut: () => void }) {
+  const file = useDownload(onSignedOut, onGone)
+  const formats = [['pdf', '원본 내려받기'], ...(quote.convertStatus === 'CONVERTED' ? [['md', '변환본 내려받기']] : [])]
+  return (
+    <>
+      <p>{name}{formats.map(([format, text]) => <span key={format}> <button type="button" className="link" aria-label={`${titleOf(quote)} ${text}`} aria-disabled={file.busy} onClick={() => void file.take(`/quotes/${encodeURIComponent(quote.quoteId)}/source?format=${format}`, name)}>{text}</button></span>)}</p>
+      {file.status}
+    </>
+  )
+}

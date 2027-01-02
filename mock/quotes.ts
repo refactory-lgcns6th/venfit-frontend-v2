@@ -4,7 +4,16 @@ import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const quote = (quoteId: string, versionNo: number, more: object): [string, Record<string, any>] => [quoteId, { quoteId, mailMessageId: 'm-6', sourceDocId: 'doc-1', sourceSelectionRequired: false, sourceCandidates: [{ rawDocId: 'doc-1', name: '수정 견적서.pdf', attachmentIndex: 0 }, { rawDocId: 'doc-2', name: '재질 성적서.pdf', attachmentIndex: 1 }], blockedAttachments: [], rfqVendorId: 'rv-5', versionNo, prevQuoteId: null, relation: 'REVISED', convertStatus: 'CONVERTED', status: 'VALID', isLatest: false, isFirstValid: false, vendorQuoteNo: 'DS-2612-07', rawItemText: '육각볼트 M8 × 30 SUS304', itemMatch: { matched: true, status: 'MATCHED', requestedItem: '육각볼트 M8', rawItemText: '육각볼트 M8 × 30 SUS304', reason: '품목명과 규격이 요청과 같음' }, quotedQty: '100.000', uom: 'EA', finalAmount: '182000.00', unitPrice: '1820.00', deliveryDate: null, leadTimeDays: 10, leadTimeBasis: 'BUSINESS_DAYS', deliveryRaw: '발주 후 영업일 10일', moq: '100.000', priceTerms: '부가세 별도', paymentTerms: '월말 마감 익월 말 현금', validUntil: '2027-01-31', fieldStatus: { finalAmount: { status: 'VERIFIED' }, leadTimeDays: { status: 'VERIFIED' } }, sourceLocations: { finalAmount: { mail: '3번째 줄', pdf: '1쪽 합계' }, leadTimeDays: '1쪽 납기', deliveryRaw: '1쪽 납기' }, missingFields: [], mismatches: [], ...more }]
+const unread = { status: 'REVIEWING', convertStatus: 'PENDING', vendorQuoteNo: null, rawItemText: null, quotedQty: null, uom: null, finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, priceTerms: null, paymentTerms: null, validUntil: null, fieldStatus: {}, sourceLocations: {}, missingFields: [] }
 const quotes = new Map([
+  // /chat/line-1033의 회신에 든 견적. q-1은 본문과 PDF가 다르고, q-7과 본문으로만 온 q-11은 처음 본 뒤 6초가 지나면 다 읽음
+  quote('q-1', 1, { relation: 'ORIGINAL', status: 'INCOMPLETE', finalAmount: null, unitPrice: null, leadTimeDays: null, leadTimeBasis: null, deliveryRaw: null, moq: null, paymentTerms: null, validUntil: '2026-12-20', fieldStatus: { finalAmount: { status: 'MISMATCH' }, deliveryRaw: { status: 'MISMATCH' }, unitPrice: { status: 'UNVERIFIED' } }, missingFields: ['finalAmount', 'delivery'], mismatches: [{ name: 'finalAmount', mailValue: '205000.00', mailLocation: '4번째 줄', pdfValue: '208000.00', pdfLocation: '1쪽 합계' }, { name: 'deliveryRaw', mailValue: '협의', mailLocation: '5번째 줄', pdfValue: '추후 안내', pdfLocation: '1쪽 납기' }] }),
+  quote('q-2', 2, { status: 'SUPERSEDED', sourceDocId: 'doc-2', finalAmount: null, fieldStatus: {}, sourceLocations: {}, missingFields: ['finalAmount'] }),
+  quote('q-4', 3, { relation: 'SUPPLEMENT', isLatest: true, isFirstValid: true, fieldStatus: { finalAmount: { status: 'BUYER_CONFIRMED', evidence: '전화로 확인' } } }),
+  quote('q-7', 1, { ...unread, relation: 'ORIGINAL' }),
+  quote('q-11', 1, { ...unread, relation: 'ORIGINAL', convertStatus: 'CONVERTED', sourceDocId: null, sourceCandidates: [] }),
+  quote('q-8', 2, { ...unread, relation: 'ORIGINAL', status: 'EXTRACT_FAILED', convertStatus: 'FAILED', conversionFailure: { code: 'UNREADABLE_PDF', message: '암호가 설정된 PDF라 읽을 수 없습니다. 암호를 푼 파일을 업체에 요청해 주세요.' } }),
+  quote('q-9', 1, { ...unread, relation: 'ORIGINAL', sourceDocId: null, sourceSelectionRequired: true }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
   quote('q-6', 1, { mailMessageId: 'm-9', rfqVendorId: 'rv-3', relation: 'ORIGINAL', status: 'INCOMPLETE', sourceDocId: null, sourceCandidates: [], finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, leadTimeBasis: null, deliveryDate: '2027-01-08', moq: null, paymentTerms: null, missingFields: ['finalAmount'] }),
@@ -85,6 +94,7 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
   if (quoteId && req.method === 'GET') {
     await wait(300)
     const q = quotes.get(quoteId)
+    if (['q-7', 'q-11'].includes(quoteId!) && q?.status === 'REVIEWING') setTimeout(({ sourceDocId, sourceCandidates }) => Object.assign(q, quotes.get('q-3'), { quoteId, versionNo: 1, relation: 'ORIGINAL', sourceDocId, sourceCandidates }), 6000, q)
     if (!q || (source && !q.sourceDocId)) fail('NOT_FOUND', '대상을 찾을 수 없습니다.')
     else if (source) res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('견적서.pdf')}` }).end('%PDF-1.4\n%%EOF\n')
     else json(200, { data: q })

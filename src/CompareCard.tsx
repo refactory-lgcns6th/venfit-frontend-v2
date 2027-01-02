@@ -48,7 +48,11 @@ export function CompareCard({ lineId, frozen, held, panel, onPanel, onStay, onGo
     if (code === 'LINE_CLOSED') onGone() // 위의 표도 끝난 업무로 바꿈
   }
   useEffect(() => { box.current!.focus() }, [])
-  useEffect(() => { if (frozen) setLocked((old) => old ?? '새로 계산할 수 없는 업무라') }, [frozen]) // 열어 둔 사이에 바뀔 수 있음
+  useEffect(() => { // 열어 둔 사이에 바뀔 수 있음
+    if (!frozen || locked) return
+    if (box.current!.querySelector('form')?.contains(document.activeElement)) box.current!.focus({ preventScroll: true }) // 쓰던 발주일 칸이 사라짐
+    setLocked('새로 계산할 수 없는 업무라')
+  }, [frozen])
   // 표가 나오면 카드 머리부터 보이게 함. 처음에는 카드가 짧아 맨 아래를 따라가고 있음
   const placed = useRef(false)
   useLayoutEffect(() => {

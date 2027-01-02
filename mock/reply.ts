@@ -17,7 +17,7 @@ const MAILS: Record<number, Mail[]> = {
   2: [{ mailMessageId: 'question', replyType: 'QUESTION', processStatus: 'LINKED', hours: 5, subject: '도면 문의', bodyText: '표면 처리 기준이 있는지 알려 주세요.' }],
   3: [
     { mailMessageId: 'waiting', replyType: null, processStatus: 'LINK_WAIT', hours: 4, subject: '견적 회신', bodyText: ' ' },
-    { mailMessageId: 'scanning', replyType: null, processStatus: 'PROCESSING', hours: 1, quoteIds: ['q-7', 'q-8', 'q-9', 'q-10'], attachments: [{ name: '견적.pdf', scanStatus: 'PENDING', allowed: false, blockedReason: '첨부 파일을 검사하고 있어요.' }, { ...pdf, name: '검사 전.pdf' }], subject: '견적서 송부', bodyText: '첨부를 확인해 주세요.' },
+    { mailMessageId: 'scanning', replyType: null, processStatus: 'PROCESSING', hours: 1, quoteIds: ['q-7', 'q-8', 'q-9', 'q-10', 'q-11'], attachments: [{ name: '견적.pdf', scanStatus: 'PENDING', allowed: false, blockedReason: '첨부 파일을 검사하고 있어요.' }, { ...pdf, name: '검사 전.pdf' }], subject: '견적서 송부', bodyText: '첨부를 확인해 주세요.' },
   ],
 }
 const LOOSE: Mail[] = [

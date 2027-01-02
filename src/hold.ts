@@ -74,10 +74,11 @@ export const holdsEnded = () => ended // 결과가 나올 때마다 늘어남. �
 export const jobOf = (action: HoldAction) => jobs.get(pathOf(action, action.type))
 const both = (s: HoldTarget) => (['HOLD', 'RESUME'] as const).map((type) => jobOf({ ...s, type }))
 // 채팅 카드에 보일 일. 부탁하기 전에 끝난 일은 그 카드의 결과가 아님. 같은 일의 새 카드(newer)가 나오면 끝나지 않은 일은 새 카드에만 보임
-export function jobFor(action: HoldAction, newer?: HoldAction) {
+export function jobFor(action: HoldAction, newer?: HoldAction): HoldJob | undefined {
   const job = jobOf(action)
   if (!job || (job.state !== 'saving' && job.state !== 'unsure' && job.endedAt! < action.at!)) return
-  return newer?.type === action.type && job.state !== 'done' ? undefined : job
+  const next = newer && (resumeOf(newer, jobFor(newer)) ?? newer) // 새 카드에서 보류했으면 그 카드에는 재개가 보임
+  return next?.type === action.type && job.state !== 'done' ? undefined : job
 }
 // 채팅 카드에서 보류한 뒤 이어서 누를 재개. 뒤늦게 확인한 보류는 그 뒤에 재개했을 수 있어 뺌
 export const resumeOf = (action: HoldAction, job?: HoldJob): HoldAction | undefined =>

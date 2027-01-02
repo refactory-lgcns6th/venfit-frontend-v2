@@ -207,6 +207,24 @@ test('채팅 카드에서 보류한 뒤에는 그 보류의 재개만 이어서 
   assert.equal(resumeOf(a, jobFor(a)), undefined) // 뒤늦게 확인한 보류
 })
 
+test('새 카드에서 보류한 뒤 누른 재개가 끝나지 않으면 새 카드에만 보임', async (t) => {
+  const old: HoldAction = { type: 'HOLD', target: 'again', scope: 'LINE', at: Date.now() }
+  const resume: HoldAction = { ...old, type: 'RESUME' }
+  const fresh = { ...old }
+  serve(t, [() => refuse(403, 'FORBIDDEN'), () => ok({}), lost, lost, () => ok({})])
+  await applyHold('E1', old, '예산', () => {})
+  assert.equal(jobFor(old)?.state, 'failed')
+  assert.equal(resumeOf(old, jobFor(old)), undefined) // 거절된 보류
+  await applyHold('E1', fresh, '예산', () => {})
+  await applyHold('E1', resume, '확보', () => {})
+  assert.equal(jobFor(resume)?.state, 'unsure')
+  assert.equal(jobFor(resume, fresh), undefined)
+  assert.equal(jobFor(resume, { ...fresh, at: Date.now() + 1000 })?.state, 'unsure') // 새 카드에서 아직 보류하지 않음
+  await applyHold('E1', resume, '확보', () => {})
+  await applyHold('E1', resume, '확보', () => {})
+  assert.equal(jobFor(resume, fresh)?.state, 'done')
+})
+
 test('결과가 나오면 다른 탭에 알리고, 다른 탭의 알림을 받으면 다시 읽게 함', async (t) => {
   const other = new BroadcastChannel('venfit-holds')
   const heard = () => new Promise<void>((r) => { other.onmessage = () => r() })

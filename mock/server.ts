@@ -296,7 +296,7 @@ createServer(async (req, res) => {
         draft.versionNo += 1
         if (text.includes('빠진')) for (const l of draft.lines) l.missingFields = ['requestedQty', 'requestedDeliveryDate']
         if (text.includes('재확인')) { draft.status = 'ANSWER_WAIT'; for (const l of draft.lines) l.needsReconfirm = ['requestedQty', 'requestedUom'].filter((f) => !l.missingFields.includes(f)) }
-        if (text.includes('완성')) { draft.status = 'CONFIRM_WAIT'; for (const [i, l] of draft.lines.entries()) Object.assign(l, { erpItemCode: `VDF-80${i + 1}`, lineStatus: 'READY', holdReason: undefined, missingFields: [], needsReconfirm: [], requestedDeliveryDate: '2027-01-15', requestedQty: i ? '10.000' : '200.000', requestedUom: i ? 'BOX' : 'EA', erpQty: '200.000', erpUom: 'EA' }) }
+        if (text.includes('완성')) { draft.status = 'CONFIRM_WAIT'; for (const [i, l] of draft.lines.entries()) Object.assign(l, { erpItemCode: `VDF-80${i + 1}`, lineStatus: 'READY', holdReason: undefined, missingFields: [], needsReconfirm: [], requestedDeliveryDate: '2027-01-15', requestedQty: i ? '10.000' : '200.000', requestedUom: i ? 'BOX' : 'EA', erpQty: '200.000', erpUom: 'EA', conversionEvidence: { kind: 'ERP_PACK', itemCode: `VDF-80${i + 1}`, fromUnit: i ? 'BOX' : 'EA', toUnit: 'EA', conversionFactor: i ? '20.000' : '1.000' } }) }
         if (text.includes('환산')) for (const l of draft.lines) Object.assign(l, { requestedQty: '3.000', requestedUom: 'BOX', erpQty: undefined, erpUom: undefined })
         draft.stale = text.includes('늦은') ? 1 : 0
         draft.broken = text.includes('초안 실패')

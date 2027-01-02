@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { afterLoadError, afterSendError } from './failure.ts'
+import { afterLoad, afterLoadError, afterResumeError, afterSendError } from './failure.ts'
 
 const error = (code: string) => ({ code, message: '오류 문구' })
 
@@ -22,4 +22,21 @@ test('잠깐의 장애만 다시 보낼 수 있고, 답변 도중에 끊기면 �
 
 test('끝난 대화에 보내면 입력창을 닫음', () => {
   for (const code of ['SESSION_READ_ONLY', 'RETENTION_EXPIRED']) assert.deepEqual(afterSendError(error(code)), { phase: 'closed', text: '오류 문구' }, code)
+})
+
+test('이어 쓸 수 있는 대화에만 이어쓰기를 두고, 답변이 없으면 다시 불러오기도 둠', () => {
+  const at = (role: string, isReadOnly: boolean, resumable: boolean, readOnlyReason: string | null = null) => afterLoad({ isReadOnly, readOnlyReason, resumable, messages: [{ role }] as Parameters<typeof afterLoad>[0]['messages'] })
+  assert.equal(at('ASSISTANT', false, false), undefined)
+  assert.deepEqual([at('ASSISTANT', false, true), at('USER', false, true), at('USER', false, false)].map((a) => [a!.info, a!.again]), [[true, ['resume']], [undefined, ['reload', 'resume']], [undefined, ['reload']]])
+  assert.deepEqual([at('USER', true, true)!.again, at('USER', true, false)!.again], [['resume'], []])
+  assert.match(at('USER', true, true)!.text, /이어쓰기를 누르면/)
+  assert.match(at('USER', true, false)!.text, /새 대화에서/)
+  assert.equal(at('USER', true, true, '서버가 준 이유')!.text, '서버가 준 이유')
+})
+
+test('이어 쓸 수 없다고 하면 대화를 다시 확인하고, 볼 수 없거나 권한이 없으면 다시 시도하지 않음', () => {
+  assert.equal(afterResumeError(error('NOT_RESUMABLE')).again, 'reload')
+  assert.deepEqual(afterResumeError(error('FORBIDDEN')), { text: '오류 문구', again: undefined })
+  for (const code of ['NOT_FOUND', 'RETENTION_EXPIRED']) assert.deepEqual(afterResumeError(error(code)), { text: afterLoadError(error(code)).text, closed: true }, code)
+  for (const code of ['NETWORK', 'UNKNOWN', 'NETWORK_NOT_ALLOWED', 'POLICY_UNAVAILABLE']) assert.deepEqual(afterResumeError(error(code)), { text: '오류 문구', again: 'resume' }, code)
 })

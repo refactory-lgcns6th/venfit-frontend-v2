@@ -3,7 +3,7 @@ import { api, type ApiError } from './api'
 import { Card } from './Card'
 import { whenOf } from './format'
 import { ReceiptForm } from './ReceiptForm'
-import { excludedOf, keyFor } from './select'
+import { excludedOf, keyFor, unsure } from './select'
 import { openOf, receiptOf, recheckedOf, resolutionOf, settledOf, stateOf, uncheckedOf, unsettledOf, type Checked, type Receipt, type Transfer } from './transfer'
 
 const keys = new Map<string, string>() // 응답을 못 받고 다시 눌러도 한 번만 저장되게 화면 밖에 둠
@@ -19,6 +19,7 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
   const [open, setOpen] = useState<string>() // 직접 정하는 접수
   const [tries, setTries] = useState(0)
   const box = useRef<HTMLElement>(null)
+  const live = useRef<HTMLDivElement>(null)
   const opened = useRef<string>(undefined) // 그만두면 누른 버튼으로 초점을 돌려줌
 
   useEffect(() => {
@@ -42,6 +43,11 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
     return () => stop.abort()
   }, [lineId, tries])
 
+  // 아래쪽 입력칸에서 누르면 카드 위쪽의 안내가 화면 밖에 있을 수 있음
+  useEffect(() => {
+    if (box.current!.contains(document.activeElement)) live.current!.scrollIntoView({ block: 'nearest' })
+  }, [busy])
+
   const hold = () => {
     onStay()
     box.current!.focus({ preventScroll: true }) // 처리하는 동안 누른 버튼을 쓸 수 없음
@@ -56,11 +62,13 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
     const path = `/erp-transfers/${encodeURIComponent(draftId)}`
     let text: string | void = undefined
     let failed: string | undefined
+    let lost = false // 처리됐는지 모름
     try {
       text = await work(path)
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
       failed = refused(e as ApiError)
+      lost = unsure(e as ApiError)
     }
     try {
       const now = await api<Transfer>('GET', path)
@@ -70,6 +78,7 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
     } catch (e) {
       if ((e as ApiError).code === 'AUTH_REQUIRED') return onSignedOut()
       setStale(true)
+      if (lost) failed = undefined // 지금 결과를 보라고 안내할 수 없음
     }
     setSaid(text ?? undefined)
     setError(failed)
@@ -89,7 +98,7 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
   const unread = stale || list?.some((t) => t.status === 'EXECUTING' && !openOf(t)) // 아직 보내는 중이라 다시 물어볼 접수가 없음
   return (
     <Card title="ERP 전송 결과" box={box}>
-      <div role="status" className="card-body">
+      <div ref={live} role="status" className="card-body">
         {busy && <p className="muted">{busy}</p>}
         {stale && !busy && <p className="err">ERP 접수 결과를 불러오지 못했어요.{list && ' 아래는 앞서 확인한 결과예요.'}</p>}
         {error && <p className="err">{error}</p>}
@@ -119,10 +128,10 @@ export function TransferCard({ lineId, onStay, onSignedOut }: { lineId: string; 
             )}
             {t.status !== 'APPROVAL_WAIT' && t.excluded.length > 0 && <div className="card-note"><p>보내지 않은 견적: {excludedOf(t).join(', ')}</p></div>}
             {typing && <ReceiptForm key={typing.handoffReceiptId} receiptId={typing.handoffReceiptId} name={nameOf(typing)} locked={!!busy} onSave={(checked) => void settle(t, typing, checked)} onClose={() => setOpen(undefined)} />}
-            {openOf(t) && !typing && (
+            {openOf(t) && (
               <div className="card-foot">
                 <button type="button" className="btn btn-sec" disabled={!!busy} onClick={() => void recheck(t)}>ERP에 다시 확인</button>
-                {unknown.map((r) => <button key={r.handoffReceiptId} type="button" className="btn btn-sec" disabled={!!busy} autoFocus={opened.current === r.handoffReceiptId} onClick={() => { onStay(); opened.current = r.handoffReceiptId; setOpen(r.handoffReceiptId) }}>{nameOf(r)} 접수 결과 직접 정하기</button>)}
+                {!typing && unknown.map((r) => <button key={r.handoffReceiptId} type="button" className="btn btn-sec" disabled={!!busy} autoFocus={opened.current === r.handoffReceiptId} onClick={() => { onStay(); opened.current = r.handoffReceiptId; setOpen(r.handoffReceiptId) }}>{nameOf(r)} 접수 결과 직접 정하기</button>)}
               </div>
             )}
           </Fragment>

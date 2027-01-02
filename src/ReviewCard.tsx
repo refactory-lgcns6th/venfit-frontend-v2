@@ -106,7 +106,7 @@ export function ReviewCard({ lineId, comparisonId, locked, held, selected, ready
     <>
     <Card title="최종 검토" box={box}>
       <div role="status" className="card-body">
-        {selected && <p>{selected}</p>}
+        {selected && !picked && <p>{selected}</p>}
         {busy && <p className="muted">{locked ? '최종 검토판을 불러오고 있어요.' : '순위를 정하고 있어요.'}</p>}
         {error && <p className="err">{error}</p>}
         {why && !review && !busy && <p>{why}</p>}

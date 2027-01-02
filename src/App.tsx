@@ -5,6 +5,7 @@ import { ChatList } from './ChatList'
 import { Home, today } from './Home'
 import { Login, Notice } from './Login'
 import { afterLogoutError, afterMe, afterMeError, type Session } from './session'
+import { NotificationPanel } from './NotificationPanel'
 import { Shell } from './Shell'
 import { clearUnsent, moveUnsent, restoreSending } from './unsent'
 
@@ -19,6 +20,7 @@ export function App() {
   const [chat, setChat] = useState({ id: openChat(), opened: 0 }) // opened가 바뀌면 화면을 새로 그림
   const [createdId, setCreatedId] = useState<string>()
   const [turns, setTurns] = useState(0)
+  const [alerted, setAlerted] = useState(0) // 알림을 눌러 대화를 연 횟수
   const [logoutError, setLogoutError] = useState('')
   const leaving = useRef(false)
 
@@ -81,12 +83,13 @@ export function App() {
         <Shell
           me={me}
           onNewChat={channel && (() => open())}
+          alerts={channel === 'BUYER' && <NotificationPanel onOpen={(id) => { setAlerted((n) => n + 1); open(id) }} onSignedOut={signedOut} />}
           list={channel && <ChatList currentId={chat.id} createdId={createdId} turns={turns} onOpen={open} onSignedOut={signedOut} />}
           onLogout={logout}
           error={logoutError}
         >
           {channel
-            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
+            ? <Chat key={chat.opened} me={me} channel={channel} conversationId={chat.id} alerted={alerted} onCreated={(id) => onCreated(me.empNo, id)} onTurnEnd={() => setTurns((n) => n + 1)} onSignedOut={signedOut} />
             : <main className="main"><header className="top">{today()}</header><div className="thread"><div className="col home"><Home name={me.displayName} text="안녕하세요" note="채팅은 요청자와 구매 담당만 쓸 수 있어요." /></div></div></main>}
         </Shell>
       )

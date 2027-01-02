@@ -18,6 +18,11 @@ const quotes = new Map([
   // 6번 업체는 견적을 두 번 보내 어느 것이 최신인지 정해야 함
   quote('q-12', 1, { rfqVendorId: 'rv-1033-6', relation: 'ORIGINAL', isLatest: true, isFirstValid: true, sourceCandidates: [{ rawDocId: 'doc-1', name: '견적서.pdf', attachmentIndex: 0 }] }),
   quote('q-13', 2, { rfqVendorId: 'rv-1033-6', status: 'VERSION_CONFIRM_WAIT', finalAmount: '176000.00', unitPrice: '1760.00' }),
+  // 7번 업체는 기한 안에 하나, 기한이 지난 뒤에 둘, ERP 전송 뒤에 하나를 보냄
+  quote('q-14', 1, { rfqVendorId: 'rv-1033-7', relation: 'ORIGINAL', isLatest: true, isFirstValid: true }),
+  quote('q-15', 2, { rfqVendorId: 'rv-1033-7', late: 'PENDING', finalAmount: '171000.00' }),
+  quote('q-16', 3, { rfqVendorId: 'rv-1033-7', late: 'PENDING', status: 'INCOMPLETE', finalAmount: null, missingFields: ['finalAmount'] }),
+  quote('q-17', 4, { rfqVendorId: 'rv-1033-7', late: 'PENDING', finalAmount: '169000.00' }),
   quote('q-3', 3, { isLatest: true, isFirstValid: true }),
   quote('q-5', 5, { mailMessageId: 'm-8', status: 'VERSION_CONFIRM_WAIT', sourceDocId: 'doc-5', sourceCandidates: [{ rawDocId: 'doc-5', name: '재수정 견적서.pdf', attachmentIndex: 0 }], finalAmount: '176000.00', unitPrice: '1760.00' }),
   quote('q-6', 1, { mailMessageId: 'm-9', rfqVendorId: 'rv-3', relation: 'ORIGINAL', status: 'INCOMPLETE', sourceDocId: null, sourceCandidates: [], finalAmount: null, unitPrice: '1500.00', leadTimeDays: null, leadTimeBasis: null, deliveryDate: '2027-01-08', moq: null, paymentTerms: null, missingFields: ['finalAmount'] }),
@@ -154,6 +159,26 @@ export async function answerQuotes(req: IncomingMessage, res: ServerResponse, ur
     } else if (!q.isLatest || !q.settled) return fail('VALIDATION_FAILED', '최신 견적 확정이 필요한 업체가 아닙니다.'), true
     if (reason?.includes('유실')) return res.destroy(), true
     return json(200, { data: { rfqVendorId: settling, latestQuoteId: quoteId, status: q.status } }), true
+  }
+
+  // U-064. 넣기로 한 유효한 견적이 더 최근이면 최신이 됨. 사유에 '유실'을 쓰면 정한 뒤 응답이 끊김
+  const late = url.pathname.match(/^\/api\/v1\/quotes\/([^/]+)\/late-decision$/)?.[1]
+  if (late && req.method === 'POST') {
+    const { decision, reason } = await readJson(req) as { decision: string; reason?: string }
+    await wait(400)
+    const q = quotes.get(late)
+    if (!q) return fail('NOT_FOUND', '견적을 찾을 수 없습니다.'), true
+    if (!req.headers['idempotency-key']) return fail('VALIDATION_FAILED', 'Idempotency-Key가 필요합니다.'), true
+    if (!reason?.trim()) return fail('REASON_REQUIRED', '사유를 입력해 주세요.'), true
+    if (!q.late) return fail('NOT_LATE', '회신 기한 안에 도착한 견적입니다.'), true
+    if (q.late !== decision) {
+      Object.assign(q, { late: decision, isLatest: false })
+      // 쓸 수 있는 견적 중 가장 최근 것만 최신이고 나머지는 이전 견적임
+      const use = [...quotes.values()].filter((x) => x.rfqVendorId === q.rfqVendorId && (!x.late || x.late === 'ACCEPTED') && ['VALID', 'SUPERSEDED'].includes(x.status)).sort((a, b) => b.versionNo - a.versionNo)
+      use.forEach((x, i) => Object.assign(x, i ? { status: 'SUPERSEDED', isLatest: false } : { status: 'VALID', isLatest: true }))
+    }
+    if (reason.includes('유실')) return res.destroy(), true
+    return json(200, { data: { quoteId: late, lateDecision: decision, lateDecidedBy: 'E2001' } }), true
   }
 
   // U-146. 재질 성적서는 읽지 못하고, 나머지는 4초 뒤에 읽힘

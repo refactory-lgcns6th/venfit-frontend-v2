@@ -6,7 +6,10 @@ import { IconClose } from './Icons'
 export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
   const id = useId()
-  useEffect(() => box.current!.focus({ preventScroll: true }), [])
+  useEffect(() => {
+    if ((document.activeElement as HTMLTextAreaElement | null)?.value) return // 알림에서 저절로 열릴 때 쓰던 글을 끊지 않음
+    box.current!.focus({ preventScroll: true })
+  }, [])
   return createPortal(
     <aside className="panel" ref={box} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
       <div className="panel-head">

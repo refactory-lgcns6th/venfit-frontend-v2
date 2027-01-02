@@ -3,14 +3,14 @@ import { api, apiPage, type ApiError, type Conversation } from './api'
 import { type ConversationSummary } from './conversations'
 import { whenOf } from './format'
 import { IconBell } from './Icons'
-import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type AlertDetail, type Notification } from './notifications'
+import { cursorAfter, KINDS, lineOf, manyOf, merge, noteOf, resultOf, searchOf, stack, titleOf, type Aim, type AlertDetail, type Notification } from './notifications'
 
 const RETRY = 10_000
 const TOAST = 7_000
 
 // 구매 담당자 알림(U-031~U-033). 새 알림은 오른쪽 위에 잠깐 띄우고 목록에 남김
 export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
-  onOpen: (conversationId: string) => void
+  onOpen: (conversationId: string, aim?: Aim) => void
   onDetail: (detail: AlertDetail) => void // 보던 대화 옆에 엶
   onSignedOut: () => void
 }) {
@@ -144,10 +144,17 @@ export function NotificationPanel({ onOpen, onDetail, onSignedOut }: {
       if (left()) return
       const result = resultOf(pr.erpPrNo, lineId, page, reads, n.targetRef?.draftId)
       if ('note' in result) return setNotes((all) => [...all, result.note])
-      if ('detail' in result) return show(result.detail)
+      if (!('open' in result)) return show(result.detail)
+      const quoteId = n.targetRef?.quoteId
+      const aim = quoteId && await api<Aim>('GET', `/quotes/${encodeURIComponent(quoteId)}`, { signal }).then(({ rfqVendorId }) => ({ quoteId, rfqVendorId }), (e) => {
+        const message = messageOf(e)
+        if (!left()) setNotes((all) => [...all, `견적을 열지 못했어요. ${message}`]) // 대화는 엶
+      })
+      if (left()) return
       panel.current!.hidePopover()
       ;(document.activeElement as HTMLElement | null)?.blur() // 새로 연 대화의 입력창이 초점을 받음
-      onOpen(result.open)
+      onOpen(result.open, aim || undefined)
+      if (result.detail) return show(result.detail)
       document.querySelector<HTMLElement>('.dock textarea')?.focus() // 이미 보던 대화면 새로 그리지 않음
     } catch (e) {
       if (signal.aborted) return

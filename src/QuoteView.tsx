@@ -3,6 +3,7 @@ import { api, goneOf, type ApiError } from './api'
 import { FixForm } from './FixForm'
 import { LateForm } from './LateForm'
 import { LatestForm } from './LatestForm'
+import type { Aim } from './notifications'
 import { comparedOf, fixable, isRead, isReading, rowsOf, standingOf, titleOf, type Quote } from './quote'
 import { ReinquiryForm, type Asking } from './ReinquiryForm'
 import { dateOf } from './rfq'
@@ -12,6 +13,7 @@ import { changing } from './useQuoteSave'
 
 type Props = {
   empNo: string
+  aim?: Aim // 펼쳐서 바로 보여 줄 견적
   quoteIds: string[]
   others: string[] // 같은 업체가 다른 회신으로 보낸 견적. 여기 견적의 상태가 그 견적에 따라 바뀌어 함께 읽음
   after: boolean // ERP 전송이 끝난 뒤에 온 회신
@@ -29,13 +31,15 @@ type Props = {
 const REREAD = 5000
 
 // 회신에 든 견적(U-070). 상태가 바뀔 수 있어 펼칠 때마다 읽음
-export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnly, closed, asking, changes, onFixed, onGone, onSignedOut }: Props) {
+export function QuoteView({ empNo, aim, quoteIds, others, late, after, label, readOnly, closed, asking, changes, onFixed, onGone, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>()
   const [unsettled, setUnsettled] = useState(false)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const toggle = useRef<HTMLButtonElement>(null)
+  const spot = useRef<HTMLDivElement>(null)
+  const landed = useRef<Aim>(undefined) // 다시 읽을 때는 보던 자리를 옮기지 않음
   const waiting = (q: Quote) => !closed && isReading(q)
   const ids = [...quoteIds, '', ...others].join()
 
@@ -62,6 +66,14 @@ export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnl
     return () => { stop.abort(); clearTimeout(timer) }
   }, [open, tries, changes, closed, ids])
 
+  useEffect(() => { if (aim) setOpen(true) }, [aim])
+  useEffect(() => {
+    if (!spot.current || landed.current === aim) return
+    landed.current = aim
+    spot.current.scrollIntoView()
+    if (spot.current.closest('.panel')!.contains(document.activeElement)) spot.current.focus({ preventScroll: true })
+  }, [quotes, aim])
+
   const text = open ? '견적 내용 접기' : '견적 내용 보기'
   return (
     <>
@@ -75,7 +87,7 @@ export function QuoteView({ empNo, quoteIds, others, late, after, label, readOnl
       {open && quotes?.map((q, i) => {
         const file = q.sourceCandidates.find((c) => c.rawDocId === q.sourceDocId)?.name
         return (
-          <div className="doc" key={q.quoteId}>
+          <div className="doc" key={q.quoteId} {...(q.quoteId === aim?.quoteId && { ref: spot, tabIndex: -1 })}>
             <p><b>{titleOf(q)}</b></p>
             <p>{standingOf(q)}</p>
             {q.conversionFailure && <p>{q.conversionFailure.message}</p>}

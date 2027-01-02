@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { Card } from './Card'
 import { proposedOf, rejectedOf, vendorsOf, type Sync, type Targets } from './nego'
-import type { Rfq } from './rfq'
+import type { jobOf, Rfq } from './rfq'
 import { TargetPanel } from './TargetPanel'
 import { keepUnsent, unsentOf } from './unsent'
 import { useTask } from './useTask'
 
 const HALTED = 'AI가 목표를 제안하지 못했어요. 협상 목표에서 직접 넣을 수 있어요.'
+
+// 협상 메일 초안을 쓰는 작업. 패널을 닫아도 이어지게 RecommendCard가 가짐
+export type Mailing = ReturnType<typeof jobOf> & { recheck: () => void; forget: () => void; start: (rfqVendorId: string, versionId: string) => void }
 
 type Props = {
   empNo: string
@@ -20,6 +23,7 @@ type Props = {
   waiting: boolean // 비교표를 다시 계산하거나 업체를 선정하는 중
   held: boolean // 보류 중
   isHeld: () => Promise<boolean>
+  mailing: Mailing
   panel?: string
   onPanel: (key?: string) => void
   onStay: () => void
@@ -29,7 +33,7 @@ type Props = {
 }
 
 // 협상할 업체를 골라 목표를 제안받음(U-075). 접수되면 서버가 바로 협상 중으로 바꾸고 빈 목표를 만들어, 제안을 기다리지 않고 직접 넣을 수 있음
-export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync, locked, waiting, held, isHeld, panel, onPanel, onStay, onChanged, onRefused, onSignedOut }: Props) {
+export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync, locked, waiting, held, isHeld, mailing, panel, onPanel, onStay, onChanged, onRefused, onSignedOut }: Props) {
   const path = `/purchase-request-lines/${encodeURIComponent(lineId)}/negotiation-targets`
   const [picked, setPicked] = useState<string[]>(() => JSON.parse(unsentOf(empNo, path) || '[]')) // 아직 요청하지 않은 업체
   const [changes, setChanges] = useState(0) // 협상 목표가 바뀌었을 수 있을 때마다 늘어남
@@ -62,6 +66,9 @@ export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync,
   const paused = !!ask.stuck?.paused
   useEffect(() => { if (paused) onChanged() }, [paused]) // 다른 곳에서 보류했으면 아직 모름
   useEffect(() => { if (sync === 'done' && (ask.stuck?.taken || (paused && !held))) ask.recheck() }, [rfq, sync]) // 재개했거나, 이어받은 작업이 제안했을 수 있음
+
+  const mailFailed = !!mailing.note?.error
+  useEffect(() => { if (mailFailed) setChanges((n) => n + 1) }, [mailFailed]) // 목표가 바뀌어 거절됐을 수 있음
 
   const vendors = vendorsOf(rfq)
   const talking = vendors.filter((v) => v.negotiating)
@@ -123,7 +130,7 @@ export function NegotiationCard({ empNo, lineId, comparisonId, ready, rfq, sync,
         if (stuck?.recheck) ask.recheck()
         changed()
       }}>다시 확인</button></div>}
-      {shown && <TargetPanel key={shown.rfqVendorId} empNo={empNo} vendor={shown} sync={sync} readOnly={locked} changes={changes} onChanged={changed} onClose={() => {
+      {shown && <TargetPanel key={shown.rfqVendorId} empNo={empNo} vendor={shown} sync={sync} readOnly={locked} changes={changes} mailing={mailing} onChanged={changed} onClose={() => {
         onPanel()
         ;(opener.current?.isConnected ? opener : box).current?.focus({ preventScroll: true }) // 협상을 끝냈으면 누른 줄이 사라짐
       }} onSignedOut={onSignedOut} />}

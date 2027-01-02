@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type ApiError } from './api'
 import { beforeRecord, statusOf } from './task'
 
-type Task<T> = { body: unknown; about: T; key: string; taskRunId?: string; callsLeft?: number; takenAt?: number; lost?: string }
+type Task<T> = { to: string; body: unknown; about: T; key: string; taskRunId?: string; callsLeft?: number; takenAt?: number; lost?: string }
 export type Stuck = { text: string; recheck?: true; lost?: true; paused?: true; taken?: true; refused?: true } // lost면 이미 접수됐을 수도 있음. paused면 담당자가 보류해 재개를 기다림. taken이면 다른 작업이 이어받아 결과를 기다림. refused면 접수되지 않음
 type Options<T> = {
   unsure: string // 끝났는지 확인하지 못함
@@ -41,7 +41,7 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
     }
     const follow = async () => {
       if (!task.taskRunId) {
-        const accepted = await api<{ taskRunId: string; metadataCallsRemaining?: number }>('POST', path, { body: task.body, idempotencyKey: task.key, signal: signal() })
+        const accepted = await api<{ taskRunId: string; metadataCallsRemaining?: number }>('POST', task.to, { body: task.body, idempotencyKey: task.key, signal: signal() })
         task.taskRunId = accepted.taskRunId
         task.callsLeft = accepted.metadataCallsRemaining
         if (!stop.signal.aborted) {
@@ -86,8 +86,8 @@ export function useTask<T>(path: string, { unsure, halted, refusedOf, onAccepted
 
   return {
     task, stuck, callsLeft,
-    start: (body: unknown, about: T) => {
-      const next = { body, about, key: crypto.randomUUID() }
+    start: (body: unknown, about: T, to = path) => { // to는 대상마다 접수하는 경로가 다를 때만 줌
+      const next = { to, body, about, key: crypto.randomUUID() }
       tasks.set(name, next)
       setStuck(undefined)
       setCallsLeft(undefined)

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { json as readJson } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { askJobs, closeNego, negoSending, writeNego, type Work as MailWork } from './mail.ts'
 
 // 협상 목표. 제안은 4초 뒤에 나옴. 1번 업체는 납기를 제안하지 못하고 2번 업체는 대체 모델이 제안함
 type Goal = Record<string, any>
@@ -19,16 +20,17 @@ const addGoal = (rv: string, more: Goal) => {
 }
 
 type Reply = { json: (status: number, body: unknown) => unknown; fail: (code: string, message: string) => unknown }
-type Work = { made: Map<number, string>; nameOf: (id: number) => string; closed: boolean; selected: boolean; comparisonId?: string; clock: number }
+type Work = MailWork & { selected: boolean; comparisonId?: string; clock: number }
 
-// U-075, U-076, U-077, U-081, U-126, U-136
+// U-075, U-076, U-077, U-078, U-081, U-126, U-136
 export async function answerNego(req: IncomingMessage, url: URL, { json, fail }: Reply, empNo: string, workOf: (n: number) => Work) {
-  const hit = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/negotiation-targets|rfq-vendors\/(rv-\d+-\d+)\/(negotiation-targets|negotiation-closure)|(?:negotiation-targets|draft-versions)\/nt-(rv-\d+-\d+)-(\d+)\/(approve|fallback-review\/acknowledge))$/)
+  const hit = url.pathname.match(/^\/api\/v1\/(?:purchase-request-lines\/line-(\d+)\/negotiation-targets|rfq-vendors\/(rv-\d+-\d+)\/(negotiation-targets|negotiation-closure)|(?:negotiation-targets|draft-versions)\/nt-(rv-\d+-\d+)-(\d+)\/(approve|drafts|fallback-review\/acknowledge))$/)
   if (!hit) return false
   await wait(400)
   const rv = hit[2] ?? hit[4]
   const n = Number(hit[1] ?? rv!.split('-')[1])
-  const { made, nameOf, closed, selected, comparisonId, clock } = workOf(n)
+  const work = workOf(n)
+  const { made, nameOf, closed, selected, comparisonId, clock } = work
   const idOf = (rv: string) => Number(rv.split('-')[2])
   for (const job of proposals) {
     if (job.n !== n || job.done || clock < job.readyAt) continue
@@ -47,6 +49,8 @@ export async function answerNego(req: IncomingMessage, url: URL, { json, fail }:
 
   const before = hit[1] && proposals.find((j) => j.key === req.headers['idempotency-key'])
   if (before) return done({ taskRunId: before.taskRunId }, 202)
+  const wrote = hit[6] === 'drafts' && askJobs.find((j) => j.key === req.headers['idempotency-key'])
+  if (wrote) return done({ draftId: wrote.draftId, taskRunId: wrote.taskRunId }, 202)
   if (closed) return no('LINE_CLOSED', '끝난 업무입니다.')
   if (selected) return no('ALREADY_SELECTED', '이미 업체 선정이 끝난 품목행입니다.')
   if (hit[1]) {
@@ -64,15 +68,26 @@ export async function answerNego(req: IncomingMessage, url: URL, { json, fail }:
     return done({ taskRunId: job.taskRunId }, 202)
   }
   const now = goals.get(rv!)?.[0]
+  if (hit[6] === 'drafts') {
+    if (!now || made.get(idOf(rv!)) !== 'NEGOTIATING' || now.status !== 'DONE' || now.versionNo !== Number(hit[5])) return no('TARGET_NOT_APPROVED', '승인된 최신 협상 목표가 아닙니다.')
+    const job = writeNego(work, idOf(rv!), String(req.headers['idempotency-key']))
+    if (typeof job === 'string') return no(job, '협상 메일을 만들 수 없습니다.')
+    console.log(`협상 메일 접수 ${rv}`)
+    return done({ draftId: job.draftId, taskRunId: job.taskRunId }, 202)
+  }
   if (hit[3] === 'negotiation-closure') {
     if (!body.endReason?.trim()) return no('REASON_REQUIRED', '협상을 끝내는 사유를 입력해 주세요.')
     if (!now) return no('VENDOR_NOT_ELIGIBLE', '협상 중인 업체가 아닙니다.')
+    if (negoSending(n, idOf(rv!))) return no('SEND_IN_PROGRESS', '보내는 중이거나 결과를 확인하고 있는 메일이 있습니다.')
     made.set(idOf(rv!), 'QUOTED')
+    closeNego(n, idOf(rv!))
     if (now.status !== 'DONE') now.status = 'CLOSED'
     return done({ rfqVendorId: rv, negoClosedAt: new Date().toISOString(), negoClosedBy: empNo })
   }
   if (!now || made.get(idOf(rv!)) !== 'NEGOTIATING' || now.draftVersionId !== (body.baseDraftVersionId ?? `nt-${rv}-${hit[5]}`)) return no('SUPERSEDED', '목표가 바뀌었거나 협상이 끝났습니다. 다시 확인해 주세요.')
   if (hit[3]) {
+    if (negoSending(n, idOf(rv!))) return no('SEND_IN_PROGRESS', '보내는 중이거나 결과를 확인하고 있는 협상 메일이 있습니다.')
+    closeNego(n, idOf(rv!))
     const { targetAmount, targetDeliveryDate, targetLeadDays } = body
     const fresh = { ...(targetAmount && { targetAmount: `${targetAmount}.00` }), ...(targetDeliveryDate && { targetDeliveryDate }), ...(targetLeadDays && { targetLeadDays }) }
     return done(addGoal(rv!, { ...fresh, edited: { ...now.edited, ...fresh, editedBy: empNo } }))
